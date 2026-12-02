@@ -5,9 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
+	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 	"github.com/dujiao-next/internal/platform/http/response"
+	"github.com/dujiao-next/internal/shared/jsonslice"
 	"github.com/gin-gonic/gin"
 )
 
@@ -71,6 +75,78 @@ func TestUnbindAdminUserGoogle(t *testing.T) {
 			}
 			if unbinder.googleUserID != item.wantUserID {
 				t.Fatalf("UnbindGoogle userID = %d, want %d", unbinder.googleUserID, item.wantUserID)
+			}
+		})
+	}
+}
+
+type userPaymentChannelDirectoryStub struct {
+	UserDirectory
+	user userdomain.User
+}
+
+func (s *userPaymentChannelDirectoryStub) GetByID(id uint) (*userdomain.User, error) {
+	if id != s.user.ID {
+		return nil, nil
+	}
+	return &s.user, nil
+}
+
+func (s *userPaymentChannelDirectoryStub) UpdatePaymentChannelIDs(_ uint, ids []uint) (bool, error) {
+	s.user.PaymentChannelIDs = jsonslice.Uints(ids)
+	return true, nil
+}
+
+type paymentChannelOptionsStub []PaymentChannelOption
+
+func (s paymentChannelOptionsStub) ListPaymentChannelOptions() ([]PaymentChannelOption, error) {
+	return s, nil
+}
+
+func TestAdminUserPaymentChannels(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	users := &userPaymentChannelDirectoryStub{user: userdomain.User{ID: 42}}
+	handler := &AdminHandler{
+		users:           users,
+		paymentChannels: paymentChannelOptionsStub{{ID: 2, Name: "Card", IsActive: true}, {ID: 5, Name: "Bank"}},
+	}
+	router := gin.New()
+	RegisterAdminRoutes(router.Group("/admin"), handler)
+	const path = "/admin/users/42/payment-channels"
+
+	tests := []struct {
+		name, method, payload string
+		wantCode              int
+		wantIDs               []uint
+	}{
+		{name: "save selection", method: http.MethodPut, payload: `{"payment_channel_ids":[5,2,2]}`, wantCode: response.CodeOK, wantIDs: []uint{2, 5}},
+		{name: "load selection", method: http.MethodGet, wantCode: response.CodeOK, wantIDs: []uint{2, 5}},
+		{name: "reject unknown channel", method: http.MethodPut, payload: `{"payment_channel_ids":[9]}`, wantCode: response.CodeBadRequest, wantIDs: []uint{2, 5}},
+		{name: "reject missing selection", method: http.MethodPut, payload: `{}`, wantCode: response.CodeBadRequest, wantIDs: []uint{2, 5}},
+		{name: "allow all on explicit empty list", method: http.MethodPut, payload: `{"payment_channel_ids":[]}`, wantCode: response.CodeOK, wantIDs: []uint{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tt.method, path, strings.NewReader(tt.payload))
+			request.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(recorder, request)
+
+			var body struct {
+				StatusCode int                       `json:"status_code"`
+				Data       paymentChannelPreferences `json:"data"`
+			}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.StatusCode != tt.wantCode || !slices.Equal(users.user.PaymentChannelIDs, tt.wantIDs) {
+				t.Fatalf("status=%d stored=%v, want %d %v", body.StatusCode, users.user.PaymentChannelIDs, tt.wantCode, tt.wantIDs)
+			}
+			if tt.wantCode == response.CodeOK && (body.Data.PaymentChannelIDs == nil || !slices.Equal(body.Data.PaymentChannelIDs, tt.wantIDs)) {
+				t.Fatalf("returned ids=%v, want %v", body.Data.PaymentChannelIDs, tt.wantIDs)
+			}
+			if tt.method == http.MethodGet && len(body.Data.Channels) != 2 {
+				t.Fatalf("channel options=%v, want two", body.Data.Channels)
 			}
 		})
 	}

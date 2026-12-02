@@ -93,7 +93,7 @@ func (h *Handler) GetPaymentChannels(c *gin.Context) {
 					}
 					channels, err = h.PaymentService.GetAllowedChannelsForProducts(productIDs)
 					if err == nil {
-						channels = h.PaymentService.FilterOrderEligibleChannels(channels, order)
+						channels, err = h.PaymentService.FilterOrderEligibleChannels(channels, order)
 					}
 				}
 			}

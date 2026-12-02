@@ -547,6 +547,11 @@ export interface AdminOrderRefund {
 }
 
 // --- User ---
+export interface AdminUserPaymentChannels {
+  payment_channel_ids: number[]
+  channels: Array<Pick<AdminPaymentChannel, 'id' | 'name' | 'is_active'>>
+}
+
 export interface AdminUser {
   id: number
   email: string

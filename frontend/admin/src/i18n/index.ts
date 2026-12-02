@@ -2522,6 +2522,15 @@ const messages = {
         },
       },
       userDetail: {
+        paymentChannels: {
+          hint: '留空时，该用户可使用所有符合其他条件的渠道。此设置适用于订单支付和钱包充值。',
+          empty: '暂无支付渠道',
+          missing: '渠道 #{id}',
+          unavailable: '不可用',
+          fetchFailed: '获取支付渠道失败',
+          saveFailed: '保存支付渠道限制失败',
+          saved: '已保存支付渠道限制',
+        },
         title: '用户详情',
         fetchFailed: '获取用户信息失败',
         empty: '暂无数据',
@@ -7262,6 +7271,15 @@ const messages = {
         },
       },
       userDetail: {
+        paymentChannels: {
+          hint: '留空時，該使用者可使用所有符合其他條件的渠道。此設定適用於訂單付款和錢包儲值。',
+          empty: '暫無支付渠道',
+          missing: '渠道 #{id}',
+          unavailable: '無法使用',
+          fetchFailed: '取得支付渠道失敗',
+          saveFailed: '儲存支付渠道限制失敗',
+          saved: '已儲存支付渠道限制',
+        },
         title: '用戶詳情',
         fetchFailed: '取得用戶資訊失敗',
         empty: '暫無資料',
@@ -12002,6 +12020,15 @@ const messages = {
         },
       },
       userDetail: {
+        paymentChannels: {
+          hint: 'Leave blank to allow all otherwise eligible channels for orders and wallet top-ups.',
+          empty: 'No payment channels yet',
+          missing: 'Channel #{id}',
+          unavailable: 'Unavailable',
+          fetchFailed: 'Failed to load payment channels',
+          saveFailed: 'Failed to save payment channel restrictions',
+          saved: 'Payment channel restrictions saved',
+        },
         title: 'User detail',
         fetchFailed: 'Failed to fetch user',
         empty: 'No data',

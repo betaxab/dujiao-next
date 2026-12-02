@@ -3,11 +3,12 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { adminAPI, type AdminWalletAccount, type AdminWalletTransaction } from '@/api/admin'
-import type { AdminUser, AdminOrder, AdminPayment, AdminMemberLevel, AdminUserOAuthIdentity } from '@/api/types'
+import type { AdminUser, AdminOrder, AdminPayment, AdminMemberLevel, AdminUserOAuthIdentity, AdminUserPaymentChannels } from '@/api/types'
 import IdCell from '@/components/IdCell.vue'
 import { BadgeCheck, Copy, BadgeAlert } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -95,6 +96,84 @@ const fetchUser = async () => {
     userError.value = err?.message || t('admin.userDetail.fetchFailed')
   }
 }
+
+const paymentChannels = ref<AdminUserPaymentChannels | null>(null)
+const selectedPaymentChannelIDs = ref<number[]>([])
+const paymentChannelsLoading = ref(false)
+const paymentChannelsSaving = ref(false)
+const paymentChannelsError = ref('')
+const paymentChannelsSaved = ref(false)
+let paymentChannelRequest = 0
+
+const paymentChannelOptions = computed(() => {
+  const options = paymentChannels.value?.channels ?? []
+  const knownIDs = new Set(options.map((channel) => channel.id))
+  const missing = (paymentChannels.value?.payment_channel_ids ?? [])
+    .filter((id) => !knownIDs.has(id))
+    .map((id) => ({ id, name: t('admin.userDetail.paymentChannels.missing', { id }), is_active: false }))
+  return [...options, ...missing]
+})
+
+const paymentChannelsChanged = computed(() => {
+  const saved = paymentChannels.value?.payment_channel_ids ?? []
+  const selected = selectedPaymentChannelIDs.value
+  return selected.length !== saved.length || selected.some((id) => !saved.includes(id))
+})
+
+const fetchPaymentChannels = async () => {
+  const request = ++paymentChannelRequest
+  const id = userId.value
+  paymentChannels.value = null
+  selectedPaymentChannelIDs.value = []
+  paymentChannelsError.value = ''
+  paymentChannelsSaved.value = false
+  paymentChannelsSaving.value = false
+  paymentChannelsLoading.value = Number.isFinite(id) && id > 0
+  if (!paymentChannelsLoading.value) return
+  try {
+    const response = await adminAPI.getUserPaymentChannels(id)
+    if (request !== paymentChannelRequest) return
+    const data: AdminUserPaymentChannels = response.data.data
+    paymentChannels.value = data
+    selectedPaymentChannelIDs.value = [...data.payment_channel_ids]
+  } catch (err: any) {
+    if (request !== paymentChannelRequest) return
+    paymentChannelsError.value = err?.message || t('admin.userDetail.paymentChannels.fetchFailed')
+  } finally {
+    if (request === paymentChannelRequest) paymentChannelsLoading.value = false
+  }
+}
+
+const togglePaymentChannel = (id: number, checked: boolean) => {
+  paymentChannelsSaved.value = false
+  selectedPaymentChannelIDs.value = checked
+    ? [...new Set([...selectedPaymentChannelIDs.value, id])]
+    : selectedPaymentChannelIDs.value.filter((selected) => selected !== id)
+}
+
+const savePaymentChannels = async () => {
+  const config = paymentChannels.value
+  if (!config || !paymentChannelsChanged.value || paymentChannelsSaving.value) return
+  const request = paymentChannelRequest
+  paymentChannelsSaving.value = true
+  paymentChannelsError.value = ''
+  paymentChannelsSaved.value = false
+  try {
+    const response = await adminAPI.updateUserPaymentChannels(userId.value, selectedPaymentChannelIDs.value)
+    if (request !== paymentChannelRequest) return
+    const ids: number[] = response.data.data.payment_channel_ids
+    config.payment_channel_ids = ids
+    selectedPaymentChannelIDs.value = [...ids]
+    paymentChannelsSaved.value = true
+  } catch (err: any) {
+    if (request !== paymentChannelRequest) return
+    paymentChannelsError.value = err?.message || t('admin.userDetail.paymentChannels.saveFailed')
+  } finally {
+    if (request === paymentChannelRequest) paymentChannelsSaving.value = false
+  }
+}
+
+watch(userId, fetchPaymentChannels, { immediate: true })
 
 const fetchSiteCurrency = async () => {
   try {
@@ -700,6 +779,39 @@ watch(
             </div>
           </div>
         </div>
+      </CardContent>
+    </Card>
+
+    <Card class="rounded-lg border-border bg-background shadow-none">
+      <CardContent class="space-y-3 p-4">
+        <fieldset :disabled="paymentChannelsSaving" class="space-y-2">
+          <legend class="text-sm font-semibold">{{ t('admin.products.form.paymentChannels') }}</legend>
+          <p class="text-xs text-muted-foreground">{{ t('admin.userDetail.paymentChannels.hint') }}</p>
+          <p v-if="paymentChannelsLoading" class="text-sm text-muted-foreground">{{ t('admin.common.loading') }}</p>
+          <template v-else-if="paymentChannels">
+            <div v-if="paymentChannelOptions.length" class="flex flex-wrap gap-2">
+              <label
+                v-for="channel in paymentChannelOptions"
+                :key="channel.id"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs"
+                :class="selectedPaymentChannelIDs.includes(channel.id) ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground'"
+              >
+                <Checkbox
+                  :model-value="selectedPaymentChannelIDs.includes(channel.id)"
+                  @update:model-value="value => togglePaymentChannel(channel.id, value === true)"
+                />
+                {{ channel.name }}
+                <span v-if="!channel.is_active" class="text-muted-foreground">({{ t('admin.userDetail.paymentChannels.unavailable') }})</span>
+              </label>
+            </div>
+            <p v-else class="text-sm text-muted-foreground">{{ t('admin.userDetail.paymentChannels.empty') }}</p>
+            <Button type="button" size="sm" :disabled="!paymentChannelsChanged || paymentChannelsSaving" @click="savePaymentChannels">
+              {{ t('admin.common.save') }}
+            </Button>
+          </template>
+        </fieldset>
+        <p v-if="paymentChannelsError" role="alert" class="text-xs text-destructive">{{ paymentChannelsError }}</p>
+        <p v-else-if="paymentChannelsSaved" role="status" class="text-xs text-emerald-600">{{ t('admin.userDetail.paymentChannels.saved') }}</p>
       </CardContent>
     </Card>
 
