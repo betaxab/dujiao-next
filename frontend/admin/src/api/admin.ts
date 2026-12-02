@@ -474,6 +474,9 @@ export const adminAPI = {
   getUsers: (params?: Record<string, unknown>) => api.get('/admin/users', { params }),
   getUserLoginLogs: (params?: Record<string, unknown>) => api.get('/admin/user-login-logs', { params }),
   getUser: (id: number) => api.get(`/admin/users/${id}`),
+  getUserPaymentChannels: (id: number) => api.get(`/admin/users/${id}/payment-channels`),
+  updateUserPaymentChannels: (id: number, paymentChannelIDs: number[]) =>
+    api.put(`/admin/users/${id}/payment-channels`, { payment_channel_ids: paymentChannelIDs }),
   getUserWallet: (id: number) => api.get(`/admin/users/${id}/wallet`),
   getUserWalletTransactions: (id: number, params?: Record<string, unknown>) =>
     api.get(`/admin/users/${id}/wallet/transactions`, { params }),

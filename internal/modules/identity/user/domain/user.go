@@ -1,10 +1,12 @@
 package userdomain
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/dujiao-next/internal/shared/jsonslice"
 	"github.com/dujiao-next/internal/shared/money"
 )
 
@@ -34,6 +36,14 @@ type User struct {
 	CreatedAt             time.Time    `gorm:"index" json:"created_at"`                                      // 创建时间
 	UpdatedAt             time.Time    `gorm:"index" json:"updated_at"`                                      // 更新时间
 	DeletedAt             *time.Time   `gorm:"index" json:"-"`                                               // 软删除时间
+
+	PaymentChannelIDs jsonslice.Uints `gorm:"type:json" json:"-"` // 允许使用的在线支付渠道，留空不限制
+}
+
+// AllowsPaymentChannel reports whether the account permits the online channel.
+// Guests and accounts with no configured channels have no additional restriction.
+func (u *User) AllowsPaymentChannel(channelID uint) bool {
+	return u == nil || len(u.PaymentChannelIDs) == 0 || slices.Contains(u.PaymentChannelIDs, channelID)
 }
 
 // TableName 指定表名

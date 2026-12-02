@@ -29,6 +29,7 @@ type Store interface {
 	ListByIDs([]uint) ([]userdomain.User, error)
 	Create(*userdomain.User) error
 	Update(*userdomain.User) error
+	UpdatePaymentChannelIDs(userID uint, ids []uint) (bool, error)
 	List(ListFilter) ([]userdomain.User, int64, error)
 	BatchUpdateStatus([]uint, string) error
 	UpdateTOTPPending(uint, string, time.Time) error

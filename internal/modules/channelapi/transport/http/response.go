@@ -76,6 +76,7 @@ var channelPaymentCreateErrorRules = []mappedChannelError{
 	channelErrorRule(ErrOrderNotFound, http.StatusNotFound, response.CodeNotFound, "order_not_found", "error.order_not_found"),
 	channelErrorRule(ErrOrderStatusInvalid, http.StatusBadRequest, response.CodeBadRequest, "order_status_invalid", "error.order_status_invalid"),
 	channelErrorRule(ErrPaymentChannelNotFound, http.StatusNotFound, response.CodeNotFound, "payment_method_unavailable", "error.payment_channel_not_found"),
+	channelErrorRule(ErrPaymentChannelNotAllowedForUser, http.StatusBadRequest, response.CodeBadRequest, "payment_method_unavailable", "error.payment_channel_not_allowed_for_user"),
 	channelErrorRule(ErrPaymentChannelInactive, http.StatusBadRequest, response.CodeBadRequest, "payment_method_unavailable", "error.payment_channel_inactive"),
 	channelErrorRule(ErrPaymentProviderUnsupported, http.StatusBadRequest, response.CodeBadRequest, "payment_method_unavailable", "error.payment_provider_not_supported"),
 	channelErrorRule(ErrPaymentChannelConfigInvalid, http.StatusBadRequest, response.CodeBadRequest, "payment_method_unavailable", "error.payment_channel_config_invalid"),

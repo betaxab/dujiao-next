@@ -10,6 +10,8 @@ import (
 	usercontract "github.com/dujiao-next/internal/modules/identity/user/contract"
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
+	"github.com/dujiao-next/internal/shared/jsonslice"
+
 	"gorm.io/gorm"
 )
 
@@ -72,8 +74,16 @@ func (r *Store) Update(user *userdomain.User) error {
 	return r.db.Model(&userdomain.User{}).
 		Where("id = ? AND deleted_at IS NULL", user.ID).
 		Select("*").
-		Omit("id", "deleted_at").
+		Omit("id", "deleted_at", "payment_channel_ids").
 		Updates(user).Error
+}
+
+// UpdatePaymentChannelIDs 只更新支付偏好，避免覆盖并发修改的用户资料。
+func (r *Store) UpdatePaymentChannelIDs(userID uint, ids []uint) (bool, error) {
+	result := r.db.Model(&userdomain.User{}).
+		Where("id = ? AND deleted_at IS NULL", userID).
+		Update("payment_channel_ids", jsonslice.Uints(ids))
+	return result.RowsAffected > 0, result.Error
 }
 
 // List 用户列表

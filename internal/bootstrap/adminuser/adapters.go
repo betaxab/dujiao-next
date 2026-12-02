@@ -20,6 +20,8 @@ import (
 	externalidentitydomain "github.com/dujiao-next/internal/modules/identity/externalidentity/domain"
 	adminusertransport "github.com/dujiao-next/internal/modules/identity/user/transport/http/admin"
 	userauthapp "github.com/dujiao-next/internal/modules/identity/userauth/application"
+	paymentapp "github.com/dujiao-next/internal/modules/payment/application"
+	paymentcontract "github.com/dujiao-next/internal/modules/payment/contract"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
 	"github.com/dujiao-next/internal/shared/money"
@@ -55,6 +57,26 @@ func (a adminUserDirectoryAdapter) GetByEmail(email string) (*userdomain.User, e
 
 func (a adminUserDirectoryAdapter) Update(user *userdomain.User) error {
 	return a.users.Update(user)
+}
+
+func (a adminUserDirectoryAdapter) UpdatePaymentChannelIDs(userID uint, ids []uint) (bool, error) {
+	return a.users.UpdatePaymentChannelIDs(userID, ids)
+}
+
+type adminUserPaymentChannelAdapter struct {
+	payments *paymentapp.PaymentService
+}
+
+func (a adminUserPaymentChannelAdapter) ListPaymentChannelOptions() ([]adminusertransport.PaymentChannelOption, error) {
+	channels, _, err := a.payments.ListChannels(paymentcontract.ChannelListFilter{})
+	if err != nil {
+		return nil, err
+	}
+	options := make([]adminusertransport.PaymentChannelOption, 0, len(channels))
+	for _, channel := range channels {
+		options = append(options, adminusertransport.PaymentChannelOption{ID: channel.ID, Name: channel.Name, IsActive: channel.IsActive})
+	}
+	return options, nil
 }
 
 func (a adminUserDirectoryAdapter) BatchUpdateStatus(ids []uint, status string) error {

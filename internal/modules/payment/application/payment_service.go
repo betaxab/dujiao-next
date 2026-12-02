@@ -40,6 +40,7 @@ var (
 	ErrPaymentGatewayResponseInvalid       = errors.New("payment gateway response invalid")
 	ErrPaymentChannelNotAllowedForProduct  = errors.New("payment channel not allowed for product")
 	ErrPaymentChannelNotAllowedForRecharge = errors.New("payment channel not allowed for wallet recharge")
+	ErrPaymentChannelNotAllowedForUser     = errors.New("payment channel not allowed for user")
 	ErrProductFetchFailed                  = errors.New("product fetch failed")
 	ErrQueueUnavailable                    = errors.New("queue unavailable")
 	ErrPaymentUnderpaidCredited            = errors.New("payment underpaid already credited to wallet")
