@@ -60,6 +60,8 @@ var (
 	ErrPaymentGatewayResponseInvalid = errors.New("payment gateway response invalid")
 	ErrPaymentCurrencyMismatch       = errors.New("payment currency mismatch")
 	ErrWalletOnlyPaymentRequired     = errors.New("wallet only payment required")
+
+	ErrPaymentChannelNotAllowedForUser = errors.New("payment channel not allowed for user")
 )
 
 type TelegramIdentityInput struct {
@@ -204,7 +206,7 @@ type Payments interface {
 	GetWalletRechargeChannels() ([]paymentdomain.PaymentChannel, error)
 	ListChannels(filter PaymentChannelListFilter) ([]paymentdomain.PaymentChannel, int64, error)
 	GetAllowedChannelsForProducts(productIDs []uint) ([]paymentdomain.PaymentChannel, error)
-	FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) []paymentdomain.PaymentChannel
+	FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) ([]paymentdomain.PaymentChannel, error)
 	FilterWalletEligibleChannels(channels []paymentdomain.PaymentChannel, userID uint) ([]paymentdomain.PaymentChannel, error)
 	CreatePayment(input CreatePaymentInput) (*CreatePaymentResult, error)
 }

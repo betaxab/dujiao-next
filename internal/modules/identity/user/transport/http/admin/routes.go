@@ -13,5 +13,7 @@ func RegisterAdminRoutes(authorized gin.IRoutes, handler *AdminHandler) {
 	authorized.DELETE("/users/:id/oauth/google", handler.UnbindAdminUserGoogle)
 	authorized.GET("/users/:id", handler.GetAdminUser)
 	authorized.PUT("/users/:id", handler.UpdateAdminUser)
+	authorized.GET("/users/:id/payment-channels", handler.GetPaymentChannels)
+	authorized.PUT("/users/:id/payment-channels", handler.UpdatePaymentChannels)
 	authorized.GET("/users/:id/coupon-usages", handler.GetAdminUserCouponUsages)
 }

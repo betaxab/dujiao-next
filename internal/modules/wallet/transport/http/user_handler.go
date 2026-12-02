@@ -36,6 +36,7 @@ var (
 	ErrPaymentCurrencyMismatch          = errors.New("payment currency mismatch")
 	ErrPaymentChannelNotAllowedProduct  = errors.New("payment channel not allowed for product")
 	ErrPaymentChannelNotAllowedRecharge = errors.New("payment channel not allowed for wallet recharge")
+	ErrPaymentChannelNotAllowedUser     = errors.New("payment channel not allowed for user")
 	ErrWalletOnlyPaymentRequired        = errors.New("wallet only payment required")
 	ErrPaymentStatusInvalid             = errors.New("payment status invalid")
 	ErrPaymentAmountMismatch            = errors.New("payment amount mismatch")
@@ -134,7 +135,11 @@ func (h *UserHandler) GetPaymentChannels(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
 		return
 	}
-	user, _ := h.users.GetByID(uid)
+	user, err := h.users.GetByID(uid)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.user_fetch_failed", err)
+		return
+	}
 	channels, err := h.payments.GetAvailableWalletRechargeChannels(money.FromDecimal(amount), user)
 	if err != nil {
 		ginutil.RespondError(c, response.CodeInternal, "error.payment_fetch_failed", err)
@@ -347,6 +352,8 @@ func respondPaymentError(c *gin.Context, err error, fallbackCode int, fallbackKe
 		ginutil.RespondError(c, response.CodeBadRequest, "error.payment_gateway_response_invalid", nil)
 	case errors.Is(err, ErrPaymentCurrencyMismatch):
 		ginutil.RespondError(c, response.CodeBadRequest, "error.payment_currency_mismatch", nil)
+	case errors.Is(err, ErrPaymentChannelNotAllowedUser):
+		ginutil.RespondError(c, response.CodeBadRequest, "error.payment_channel_not_allowed_for_user", nil)
 	case errors.Is(err, ErrPaymentChannelNotAllowedRecharge):
 		ginutil.RespondError(c, response.CodeBadRequest, "error.payment_channel_not_allowed_for_recharge", nil)
 	case !capture && errors.Is(err, ErrPaymentChannelNotAllowedProduct):

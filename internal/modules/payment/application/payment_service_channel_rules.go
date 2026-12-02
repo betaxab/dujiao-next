@@ -216,7 +216,8 @@ func (s *PaymentService) GetAvailableChannels(filter AvailablePaymentChannelFilt
 	customerFeeEnabled := s.settingService != nil && s.settingService.GetPaymentFeeConfig().CustomerFeeEnabled
 	available := make([]map[string]interface{}, 0, len(channels))
 	for _, channel := range channels {
-		if !matchesChannelAmount(channel, filter.TargetAmount) ||
+		if !filter.User.AllowsPaymentChannel(channel.ID) ||
+			!matchesChannelAmount(channel, filter.TargetAmount) ||
 			!matchesChannelRole(channel, filter.User) ||
 			!matchesChannelMemberLevel(channel, filter.User) ||
 			!matchesChannelPaymentType(channel, filter.PaymentType) {
@@ -315,14 +316,22 @@ func validateOrderChannelEligibility(channel paymentdomain.PaymentChannel, order
 }
 
 // FilterOrderEligibleChannels 只保留该订单可用的渠道，规则与创建支付时的资格校验一致。
-func (s *PaymentService) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) []paymentdomain.PaymentChannel {
+func (s *PaymentService) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) ([]paymentdomain.PaymentChannel, error) {
+	var user *userdomain.User
+	if order != nil && order.UserID != 0 {
+		var err error
+		user, err = s.userRepo.GetByID(order.UserID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	filtered := make([]paymentdomain.PaymentChannel, 0, len(channels))
 	for _, channel := range channels {
-		if validateOrderChannelEligibility(channel, order) == nil {
+		if user.AllowsPaymentChannel(channel.ID) && validateOrderChannelEligibility(channel, order) == nil {
 			filtered = append(filtered, channel)
 		}
 	}
-	return filtered
+	return filtered, nil
 }
 
 // FilterWalletEligibleChannels 只保留该用户可用于钱包充值的渠道，规则与创建充值支付时的资格校验一致。
@@ -343,6 +352,9 @@ func (s *PaymentService) FilterWalletEligibleChannels(channels []paymentdomain.P
 func validateWalletChannelEligibility(channel paymentdomain.PaymentChannel, user *userdomain.User) error {
 	if user == nil || user.ID == 0 {
 		return ErrPaymentInvalid
+	}
+	if !user.AllowsPaymentChannel(channel.ID) {
+		return ErrPaymentChannelNotAllowedForUser
 	}
 	if !matchesChannelRole(channel, user) ||
 		!matchesChannelMemberLevel(channel, user) ||

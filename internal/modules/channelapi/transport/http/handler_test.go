@@ -607,8 +607,8 @@ func (s paymentChannelsPaymentsStub) keepEligible(channels []paymentdomain.Payme
 	return kept
 }
 
-func (s paymentChannelsPaymentsStub) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, _ *orderdomain.Order) []paymentdomain.PaymentChannel {
-	return s.keepEligible(channels)
+func (s paymentChannelsPaymentsStub) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, _ *orderdomain.Order) ([]paymentdomain.PaymentChannel, error) {
+	return s.keepEligible(channels), nil
 }
 
 func (s paymentChannelsPaymentsStub) FilterWalletEligibleChannels(channels []paymentdomain.PaymentChannel, _ uint) ([]paymentdomain.PaymentChannel, error) {

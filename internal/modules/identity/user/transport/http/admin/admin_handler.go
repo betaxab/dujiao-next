@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +59,19 @@ type UserDirectory interface {
 	GetByID(id uint) (*userdomain.User, error)
 	GetByEmail(email string) (*userdomain.User, error)
 	Update(user *userdomain.User) error
+	UpdatePaymentChannelIDs(userID uint, ids []uint) (bool, error)
 	BatchUpdateStatus(ids []uint, status string) error
+}
+
+// PaymentChannelOption 仅用于配置用户可用的支付渠道。
+type PaymentChannelOption struct {
+	ID       uint   `json:"id"`
+	Name     string `json:"name"`
+	IsActive bool   `json:"is_active"`
+}
+
+type PaymentChannelDirectory interface {
+	ListPaymentChannelOptions() ([]PaymentChannelOption, error)
 }
 
 // EmailNormalizer 邮箱规范化端口。
@@ -106,15 +119,16 @@ type AuthStateCache interface {
 
 // AdminHandler 处理后台用户管理 HTTP 请求。
 type AdminHandler struct {
-	users         UserDirectory
-	emails        EmailNormalizer
-	wallets       WalletBalances
-	oauth         OAuthIdentityDirectory
-	oauthUnbinder OAuthIdentityUnbinder
-	couponUsages  CouponUsageDirectory
-	coupons       CouponDirectory
-	products      ProductDirectory
-	authState     AuthStateCache
+	users           UserDirectory
+	emails          EmailNormalizer
+	wallets         WalletBalances
+	oauth           OAuthIdentityDirectory
+	oauthUnbinder   OAuthIdentityUnbinder
+	couponUsages    CouponUsageDirectory
+	coupons         CouponDirectory
+	products        ProductDirectory
+	authState       AuthStateCache
+	paymentChannels PaymentChannelDirectory
 }
 
 func NewAdminHandler(
@@ -127,6 +141,7 @@ func NewAdminHandler(
 	coupons CouponDirectory,
 	products ProductDirectory,
 	authState AuthStateCache,
+	paymentChannels PaymentChannelDirectory,
 ) *AdminHandler {
 	if users == nil {
 		panic("admin user handler: users is nil")
@@ -152,16 +167,20 @@ func NewAdminHandler(
 	if products == nil {
 		panic("admin user handler: products is nil")
 	}
+	if paymentChannels == nil {
+		panic("admin user handler: payment channels is nil")
+	}
 	return &AdminHandler{
-		users:         users,
-		emails:        emails,
-		wallets:       wallets,
-		oauth:         oauth,
-		oauthUnbinder: oauthUnbinder,
-		couponUsages:  couponUsages,
-		coupons:       coupons,
-		products:      products,
-		authState:     authState,
+		users:           users,
+		emails:          emails,
+		wallets:         wallets,
+		oauth:           oauth,
+		oauthUnbinder:   oauthUnbinder,
+		couponUsages:    couponUsages,
+		coupons:         coupons,
+		products:        products,
+		authState:       authState,
+		paymentChannels: paymentChannels,
 	}
 }
 
@@ -335,6 +354,98 @@ func (h *AdminHandler) GetAdminUser(c *gin.Context) {
 		WalletBalance:   account.Balance,
 		OAuthIdentities: oauthItems,
 	})
+}
+
+type paymentChannelPreferences struct {
+	PaymentChannelIDs []uint                 `json:"payment_channel_ids"`
+	Channels          []PaymentChannelOption `json:"channels"`
+}
+
+// GetPaymentChannels 获取用户的支付渠道限制和渠道选项。
+func (h *AdminHandler) GetPaymentChannels(c *gin.Context) {
+	user, ok := h.paymentChannelUser(c)
+	if !ok {
+		return
+	}
+	channels, err := h.paymentChannels.ListPaymentChannelOptions()
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.payment_fetch_failed", err)
+		return
+	}
+	response.Success(c, paymentChannelPreferences{
+		PaymentChannelIDs: append([]uint{}, user.PaymentChannelIDs...),
+		Channels:          channels,
+	})
+}
+
+// UpdatePaymentChannels 保存用户的支付渠道限制，空列表表示不限制。
+func (h *AdminHandler) UpdatePaymentChannels(c *gin.Context) {
+	var req struct {
+		PaymentChannelIDs []uint `json:"payment_channel_ids" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+
+	user, ok := h.paymentChannelUser(c)
+	if !ok {
+		return
+	}
+	ids := req.PaymentChannelIDs
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) > 0 {
+		channels, err := h.paymentChannels.ListPaymentChannelOptions()
+		if err != nil {
+			ginutil.RespondError(c, response.CodeInternal, "error.payment_fetch_failed", err)
+			return
+		}
+		knownIDs := make(map[uint]struct{}, len(channels)+len(user.PaymentChannelIDs))
+		for _, channel := range channels {
+			knownIDs[channel.ID] = struct{}{}
+		}
+		// 渠道删除后，仍允许管理员保留或移除已有的限制。
+		for _, id := range user.PaymentChannelIDs {
+			knownIDs[id] = struct{}{}
+		}
+		for _, id := range ids {
+			if _, known := knownIDs[id]; id == 0 || !known {
+				ginutil.RespondError(c, response.CodeBadRequest, "error.payment_channel_not_found", nil)
+				return
+			}
+		}
+	}
+
+	updated, err := h.users.UpdatePaymentChannelIDs(user.ID, ids)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.user_update_failed", err)
+		return
+	}
+	if !updated {
+		ginutil.RespondError(c, response.CodeNotFound, "error.user_not_found", nil)
+		return
+	}
+	response.Success(c, gin.H{"payment_channel_ids": ids})
+}
+
+// paymentChannelUser 根据路由参数查询用户，并处理查询错误。
+func (h *AdminHandler) paymentChannelUser(c *gin.Context) (*userdomain.User, bool) {
+	userID, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.user_id_invalid", nil)
+		return nil, false
+	}
+	user, err := h.users.GetByID(userID)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.user_fetch_failed", err)
+		return nil, false
+	}
+	if user == nil {
+		ginutil.RespondError(c, response.CodeNotFound, "error.user_not_found", nil)
+		return nil, false
+	}
+	return user, true
 }
 
 // UpdateAdminUser 更新用户信息。

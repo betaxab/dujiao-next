@@ -163,7 +163,7 @@ func (a paymentAdapter) GetAllowedChannelsForProducts(productIDs []uint) ([]paym
 	return a.payments.GetAllowedChannelsForProducts(productIDs)
 }
 
-func (a paymentAdapter) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) []paymentdomain.PaymentChannel {
+func (a paymentAdapter) FilterOrderEligibleChannels(channels []paymentdomain.PaymentChannel, order *orderdomain.Order) ([]paymentdomain.PaymentChannel, error) {
 	return a.payments.FilterOrderEligibleChannels(channels, order)
 }
 
@@ -223,6 +223,7 @@ func mapError(err error) error {
 		{orderapp.ErrOrderNotFound, channeltransport.ErrOrderNotFound},
 		{orderapp.ErrOrderStatusInvalid, channeltransport.ErrOrderStatusInvalid},
 		{paymentapp.ErrPaymentChannelNotFound, channeltransport.ErrPaymentChannelNotFound},
+		{paymentapp.ErrPaymentChannelNotAllowedForUser, channeltransport.ErrPaymentChannelNotAllowedForUser},
 		{paymentapp.ErrPaymentChannelInactive, channeltransport.ErrPaymentChannelInactive},
 		{paymentapp.ErrPaymentProviderNotSupported, channeltransport.ErrPaymentProviderUnsupported},
 		{paymentapp.ErrPaymentChannelConfigInvalid, channeltransport.ErrPaymentChannelConfigInvalid},

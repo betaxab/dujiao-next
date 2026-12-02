@@ -128,6 +128,16 @@ func (s *PaymentService) CreatePayment(input CreatePaymentInput) (*CreatePayment
 				return err
 			}
 
+			if lockedOrder.UserID != 0 {
+				user, err := tx.Users().GetByID(lockedOrder.UserID)
+				if err != nil {
+					return err
+				}
+				if !user.AllowsPaymentChannel(channel.ID) {
+					return ErrPaymentChannelNotAllowedForUser
+				}
+			}
+
 			// 校验商品是否允许该支付渠道（传入 tx 避免 SQLite 自锁）
 			allItems := lockedOrder.Items
 			for _, child := range lockedOrder.Children {

@@ -33,6 +33,7 @@ var (
 	ErrWalletNotSupportedForGuest          = errors.New("wallet not supported for guest")
 	ErrPaymentChannelNotAllowedForProduct  = errors.New("payment channel not allowed for product")
 	ErrPaymentChannelNotAllowedForRecharge = errors.New("payment channel not allowed for wallet recharge")
+	ErrPaymentChannelNotAllowedForUser     = errors.New("payment channel not allowed for user")
 	ErrWalletOnlyPaymentRequired           = errors.New("wallet only payment required")
 	ErrPaymentStatusInvalid                = errors.New("payment status invalid")
 	ErrPaymentAmountMismatch               = errors.New("payment amount mismatch")
@@ -346,6 +347,7 @@ var paymentCreateErrorRules = concatMappedErrors(
 	[]mappedError{
 		{target: ErrPaymentCurrencyMismatch, code: response.CodeBadRequest, key: "error.payment_currency_mismatch"},
 		{target: ErrWalletNotSupportedForGuest, code: response.CodeBadRequest, key: "error.payment_invalid"},
+		{target: ErrPaymentChannelNotAllowedForUser, code: response.CodeBadRequest, key: "error.payment_channel_not_allowed_for_user"},
 		{target: ErrPaymentChannelNotAllowedForProduct, code: response.CodeBadRequest, key: "error.payment_channel_not_allowed_for_product"},
 		{target: ErrPaymentChannelNotAllowedForRecharge, code: response.CodeBadRequest, key: "error.payment_channel_not_allowed_for_recharge"},
 		{target: ErrWalletOnlyPaymentRequired, code: response.CodeBadRequest, key: "error.wallet_only_payment_required"},

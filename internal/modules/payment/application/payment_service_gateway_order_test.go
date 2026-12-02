@@ -49,15 +49,67 @@ func TestValidateOrderChannelEligibilityUsesPersistedOrderIdentity(t *testing.T)
 }
 
 func TestFilterOrderEligibleChannelsDropsChannelsCreatePaymentWouldReject(t *testing.T) {
+	svc, _ := setupPaymentServiceWalletTest(t)
 	levelID := uint(2)
+	user := &userdomain.User{Email: "eligible-channels@example.com", PasswordHash: "hash", PaymentChannelIDs: jsonslice.Uints{1, 2, 3}}
+	if err := svc.userRepo.Create(user); err != nil {
+		t.Fatal(err)
+	}
 	open := paymentdomain.PaymentChannel{ID: 1}
 	vipOnly := paymentdomain.PaymentChannel{ID: 2, MemberLevels: jsonslice.Uints{3}}
 	rechargeOnly := paymentdomain.PaymentChannel{ID: 3, PaymentTypes: jsonslice.Strings{constants.PaymentTypeWallet}}
-	order := &orderdomain.Order{UserID: 10, MemberLevelID: &levelID}
+	unselected := paymentdomain.PaymentChannel{ID: 4}
+	order := &orderdomain.Order{UserID: user.ID, MemberLevelID: &levelID}
 
-	got := (&PaymentService{}).FilterOrderEligibleChannels([]paymentdomain.PaymentChannel{open, vipOnly, rechargeOnly}, order)
-	if len(got) != 1 || got[0].ID != open.ID {
-		t.Fatalf("filtered channels = %+v, want only channel 1", got)
+	got, err := svc.FilterOrderEligibleChannels([]paymentdomain.PaymentChannel{open, vipOnly, rechargeOnly, unselected}, order)
+	if err != nil || len(got) != 1 || got[0].ID != open.ID {
+		t.Fatalf("filtered channels = %+v, err = %v, want only channel 1", got, err)
+	}
+}
+
+func TestUserPaymentChannelRestrictionAppliesToNewPayments(t *testing.T) {
+	svc, _, order, allowed := setupCreateRaceFixture(t, 0)
+	blocked := &paymentdomain.PaymentChannel{
+		Name: "Restricted channel", ProviderType: allowed.ProviderType,
+		ChannelType: allowed.ChannelType, InteractionMode: allowed.InteractionMode, IsActive: true,
+	}
+	if err := svc.channelRepo.Create(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if updated, err := svc.userRepo.UpdatePaymentChannelIDs(order.UserID, []uint{allowed.ID}); err != nil || !updated {
+		t.Fatalf("save channel restriction: updated = %v, err = %v", updated, err)
+	}
+	user, err := svc.userRepo.GetByID(order.UserID)
+	if err != nil || user == nil {
+		t.Fatalf("load user: %v", err)
+	}
+
+	channels, err := svc.GetAvailableChannels(AvailablePaymentChannelFilter{User: user, PaymentType: constants.PaymentTypeOrder})
+	if err != nil || len(channels) != 1 || channels[0]["id"] != allowed.ID {
+		t.Fatalf("available channels = %+v, err = %v, want only %d", channels, err, allowed.ID)
+	}
+	if _, err := svc.CreatePayment(CreatePaymentInput{OrderID: order.ID, ChannelID: blocked.ID}); !errors.Is(err, ErrPaymentChannelNotAllowedForUser) {
+		t.Fatalf("create restricted order payment: %v", err)
+	}
+	if _, err := svc.CreateWalletRechargePayment(CreateWalletRechargePaymentInput{
+		UserID: order.UserID, ChannelID: blocked.ID, Amount: money.FromDecimal(decimal.NewFromInt(100)),
+	}); !errors.Is(err, ErrPaymentChannelNotAllowedForUser) {
+		t.Fatalf("create restricted wallet recharge: %v", err)
+	}
+
+	// A regular profile update must leave the payment restriction intact.
+	user.PaymentChannelIDs = nil
+	if err := svc.userRepo.Update(user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreatePayment(CreatePaymentInput{OrderID: order.ID, ChannelID: blocked.ID}); !errors.Is(err, ErrPaymentChannelNotAllowedForUser) {
+		t.Fatalf("restriction after profile update: %v", err)
+	}
+	if updated, err := svc.userRepo.UpdatePaymentChannelIDs(order.UserID, []uint{}); err != nil || !updated {
+		t.Fatalf("clear channel restriction: updated = %v, err = %v", updated, err)
+	}
+	if _, err := svc.CreatePayment(CreatePaymentInput{OrderID: order.ID, ChannelID: blocked.ID}); err != nil {
+		t.Fatalf("clearing the restriction should allow channel %d: %v", blocked.ID, err)
 	}
 }
 
