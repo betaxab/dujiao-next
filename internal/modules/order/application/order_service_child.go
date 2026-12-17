@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cardsecretcontract "github.com/dujiao-next/internal/modules/cardsecret/contract"
+	couponcontract "github.com/dujiao-next/internal/modules/coupon/contract"
 	coupondomain "github.com/dujiao-next/internal/modules/coupon/domain"
 	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
@@ -488,7 +489,7 @@ func IsTransitionAllowed(current, target string) bool {
 //
 // 它只做"撤销取消"，不处理支付事实；调用方必须在同一事务内紧接着把订单标记为已支付。
 // 卡密库存不足时返回 ErrCardSecretInsufficient，由事务整体回滚。
-// 优惠券用量不重新校验上限：订单下单时已合规，客户也已付款，不能因为名额被后来者占满而拒绝履约。
+// 已释放的优惠券须按下单时相同的规则重新占用，名额不足时整体回滚。
 func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Order, now time.Time) error {
 	if tx == nil || order == nil {
 		return ErrOrderNotFound
@@ -539,7 +540,7 @@ func ReopenCanceledOrderInTx(tx ordercontract.Transaction, order *orderdomain.Or
 		}
 	}
 
-	return restoreCouponUsageInTx(tx, order, now)
+	return RestoreCouponUsageInTx(tx, order, now)
 }
 
 // reserveAutoSecretsByItems 为自动发货订单项占用可用卡密。
@@ -577,9 +578,25 @@ func reserveAutoSecretsByItems(secretRepo cardsecretcontract.Repository, ownerOr
 	return nil
 }
 
-// restoreCouponUsageInTx 恢复取消订单时回滚掉的优惠券使用记录与计数。
-// 已存在使用记录（例如单订单取消并未回滚优惠券）或优惠券已被删除时不重复处理。
-func restoreCouponUsageInTx(tx ordercontract.Transaction, order *orderdomain.Order, now time.Time) error {
+func checkCouponQuota(coupon *coupondomain.Coupon, usages couponcontract.UsageRepository, userID uint) error {
+	if coupon.UsageLimit > 0 && coupon.UsedCount >= coupon.UsageLimit {
+		return couponcontract.ErrUsageLimit
+	}
+	if coupon.PerUserLimit > 0 && userID != 0 {
+		count, err := usages.CountByUser(coupon.ID, userID)
+		if err != nil {
+			return err
+		}
+		if int(count) >= coupon.PerUserLimit {
+			return couponcontract.ErrPerUserLimit
+		}
+	}
+	return nil
+}
+
+// RestoreCouponUsageInTx 在已锁定父订单的事务中恢复用券，已占用的名额不重复计算。
+// 仅检查总次数和每人次数，已删除的优惠券沿用原订单折扣。
+func RestoreCouponUsageInTx(tx ordercontract.Transaction, order *orderdomain.Order, now time.Time) error {
 	if order.CouponID == nil || *order.CouponID == 0 {
 		return nil
 	}
@@ -598,6 +615,9 @@ func restoreCouponUsageInTx(tx ordercontract.Transaction, order *orderdomain.Ord
 	}
 	if coupon == nil {
 		return nil
+	}
+	if err := checkCouponQuota(coupon, usageRepo, order.UserID); err != nil {
+		return err
 	}
 	if err := usageRepo.Create(&coupondomain.CouponUsage{
 		CouponID:       coupon.ID,

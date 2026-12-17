@@ -87,6 +87,8 @@ var (
 	ErrPaymentUnderpaidCredited = errors.New("payment underpaid already credited to wallet")
 	// ErrPaymentCanceledOrderUnderpaid 已取消订单的支付金额不足以覆盖订单总额（余额部分取消时已退回）。
 	ErrPaymentCanceledOrderUnderpaid = errors.New("canceled order payment does not cover total")
+	// ErrPaymentCanceledOrderCouponLimitReached 已取消订单补单时，原优惠券已达使用上限。
+	ErrPaymentCanceledOrderCouponLimitReached = errors.New("coupon usage limit reached for canceled order")
 )
 
 // ManualConfirmPaymentInput 后台人工确认支付输入。
@@ -153,6 +155,7 @@ var adminManualConfirmErrorRules = []mappedError{
 	{target: ErrPaymentInvalid, code: response.CodeBadRequest, key: "error.payment_invalid"},
 	{target: ErrPaymentNotFound, code: response.CodeNotFound, key: "error.payment_not_found"},
 	{target: ErrOrderNotFound, code: response.CodeNotFound, key: "error.order_not_found"},
+	{target: ErrPaymentCanceledOrderCouponLimitReached, code: response.CodeBadRequest, key: "error.payment_canceled_order_coupon_exhausted"},
 	{target: ErrOrderStatusInvalid, code: response.CodeBadRequest, key: "error.order_status_invalid"},
 	{target: ErrPaymentAmountMismatch, code: response.CodeBadRequest, key: "error.payment_amount_mismatch"},
 	{target: ErrPaymentCurrencyMismatch, code: response.CodeBadRequest, key: "error.payment_currency_mismatch"},

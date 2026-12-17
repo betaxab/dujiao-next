@@ -20,3 +20,8 @@ var (
 	ErrUpdateFailed          = errors.New("coupon update failed")
 	ErrDeleteFailed          = errors.New("coupon delete failed")
 )
+
+// IsUsageLimitReached 判断优惠券总次数或用户个人使用次数是否已达上限。
+func IsUsageLimitReached(err error) bool {
+	return errors.Is(err, ErrUsageLimit) || errors.Is(err, ErrPerUserLimit)
+}

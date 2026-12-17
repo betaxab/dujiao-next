@@ -654,17 +654,8 @@ func (s *OrderService) createOrder(input orderCreateParams) (*orderdomain.Order,
 			if lockedCoupon == nil {
 				return couponcontract.ErrNotFound
 			}
-			if lockedCoupon.UsageLimit > 0 && lockedCoupon.UsedCount >= lockedCoupon.UsageLimit {
-				return couponcontract.ErrUsageLimit
-			}
-			if lockedCoupon.PerUserLimit > 0 && input.UserID != 0 {
-				count, err := usageRepo.CountByUser(lockedCoupon.ID, input.UserID)
-				if err != nil {
-					return err
-				}
-				if int(count) >= lockedCoupon.PerUserLimit {
-					return couponcontract.ErrPerUserLimit
-				}
+			if err := checkCouponQuota(lockedCoupon, usageRepo, input.UserID); err != nil {
+				return err
 			}
 			usage := &coupondomain.CouponUsage{
 				CouponID:       result.AppliedCoupon.ID,

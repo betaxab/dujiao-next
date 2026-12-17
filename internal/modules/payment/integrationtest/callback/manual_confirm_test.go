@@ -236,6 +236,128 @@ func TestManualConfirmPaymentReopensCanceledOrderAndReservesSecrets(t *testing.T
 	}
 }
 
+func TestManualConfirmPaymentCanceledOrderCouponQuota(t *testing.T) {
+	const userID = 42
+	for _, tc := range []struct {
+		name           string
+		limit          int
+		perUser        int
+		otherOrderUser uint
+		late           bool
+		wantLimit      bool
+	}{
+		{name: "manual confirm when total quota taken", limit: 1, otherOrderUser: 7, wantLimit: true},
+		{name: "manual confirm when own quota taken", perUser: 1, otherOrderUser: userID, wantLimit: true},
+		{name: "unlimited coupon", otherOrderUser: userID},
+		{name: "other user does not consume personal quota", perUser: 1, otherOrderUser: 7},
+		{name: "late success reserves last use once", limit: 1, perUser: 1, late: true},
+		{name: "late success recorded despite exhausted quota", limit: 1, otherOrderUser: 7, late: true, wantLimit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newManualConfirmFixture(t, constants.OrderStatusPendingPayment, 1)
+			f.seedAvailableSecrets(t, 1)
+			coupon := coupondomain.Coupon{Code: "REOPEN", UsageLimit: tc.limit, PerUserLimit: tc.perUser, UsedCount: 1}
+			if err := f.db.Create(&coupon).Error; err != nil {
+				t.Fatal(err)
+			}
+			discount := money.FromDecimal(decimal.NewFromInt(5))
+			if err := f.db.Model(f.order).Updates(map[string]any{
+				"coupon_id": coupon.ID, "user_id": userID, "discount_amount": discount,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			usage := coupondomain.CouponUsage{CouponID: coupon.ID, OrderID: f.order.ID, UserID: userID, DiscountAmount: discount}
+			if err := f.db.Create(&usage).Error; err != nil {
+				t.Fatal(err)
+			}
+			assertUses := func(total int, own int64) {
+				t.Helper()
+				var current coupondomain.Coupon
+				var count int64
+				if err := f.db.First(&current, coupon.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := f.db.Model(&coupondomain.CouponUsage{}).Where("order_id = ? AND deleted_at IS NULL", f.order.ID).Count(&count).Error; err != nil {
+					t.Fatal(err)
+				}
+				if current.UsedCount != total || count != own {
+					t.Fatalf("coupon usage total/own = %d/%d, want %d/%d", current.UsedCount, count, total, own)
+				}
+			}
+
+			orders := orderapp.NewOrderService(orderapp.OrderServiceOptions{
+				OrderStore: ordergormstore.New(f.db, "test-guest-credential-secret-with-32-bytes"),
+			})
+			if _, err := orders.CancelOrder(f.order.ID, userID); err != nil {
+				t.Fatal(err)
+			}
+			assertUses(0, 0)
+			taken := 0
+			if tc.otherOrderUser != 0 {
+				taken = 1
+				other := coupondomain.CouponUsage{CouponID: coupon.ID, OrderID: f.order.ID + 1, UserID: tc.otherOrderUser}
+				if err := f.db.Create(&other).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := f.db.Model(&coupon).Update("used_count", taken).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if tc.late {
+				callback := paymentapp.PaymentCallbackInput{
+					PaymentID: f.payment.ID, OrderNo: f.order.OrderNo, ChannelID: f.payment.ChannelID,
+					Status: constants.PaymentStatusSuccess, Amount: f.payment.Amount, Currency: f.payment.Currency,
+				}
+				for i := 0; i < 2; i++ {
+					payment, err := f.service.HandleCallback(callback)
+					if err != nil || payment == nil || payment.Status != constants.PaymentStatusSuccess ||
+						payment.ExceptionCode != constants.PaymentExceptionClosedOrderSucceeded {
+						t.Fatalf("late payment = %+v, err = %v", payment, err)
+					}
+				}
+				if order := f.reloadOrder(t); order.Status != constants.OrderStatusCanceled || order.PaidAt != nil {
+					t.Fatal("late callback must not reopen the order")
+				}
+				if tc.wantLimit {
+					assertUses(taken, 0)
+				} else {
+					assertUses(taken+1, 1)
+				}
+			}
+
+			_, err := f.confirm()
+			if tc.wantLimit {
+				if !errors.Is(err, paymentapp.ErrPaymentCanceledOrderCouponLimitReached) {
+					t.Fatalf("expected coupon limit error, got %v", err)
+				}
+				assertUses(taken, 0)
+				if order := f.reloadOrder(t); order.Status != constants.OrderStatusCanceled || order.PaidAt != nil || order.CanceledAt == nil {
+					t.Fatal("failed confirmation must leave the order canceled")
+				}
+				var payment paymentdomain.Payment
+				if err := f.db.First(&payment, f.payment.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if tc.late && payment.Status != constants.PaymentStatusSuccess || !tc.late && payment.Status != constants.PaymentStatusExpired {
+					t.Fatalf("failed confirmation changed payment status to %s", payment.Status)
+				}
+				if f.countSecretsByStatus(t, cardsecretdomain.StatusAvailable) != 1 {
+					t.Fatal("failed confirmation must roll back card reservation")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertUses(taken+1, 1)
+			if order := f.reloadOrder(t); order.Status != constants.OrderStatusPaid || order.PaidAt == nil {
+				t.Fatal("expected paid order")
+			}
+		})
+	}
+}
+
 func TestManualConfirmPaymentRollsBackWhenSecretsInsufficient(t *testing.T) {
 	fixture := newManualConfirmFixture(t, constants.OrderStatusCanceled, 3)
 	fixture.seedAvailableSecrets(t, 2)
@@ -359,11 +481,27 @@ func TestManualConfirmPaymentRejectsUnderpaidCreditedPayment(t *testing.T) {
 func TestManualConfirmPaymentCanceledOrderPaymentNotCoveringTotal(t *testing.T) {
 	fixture := newManualConfirmFixture(t, constants.OrderStatusCanceled, 1)
 	fixture.seedAvailableSecrets(t, 1)
+	coupon := coupondomain.Coupon{Code: "PARTIAL", UsageLimit: 1}
+	if err := fixture.db.Create(&coupon).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.Model(fixture.order).Update("coupon_id", coupon.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	// 模拟混合支付：订单总额 50，其中在线部分只有 30（余额部分取消时已退回）。
 	partial := fixture.addPayment(t, 30, constants.PaymentStatusExpired, "")
+	if _, err := fixture.service.HandleCallback(paymentapp.PaymentCallbackInput{
+		PaymentID: partial.ID, OrderNo: fixture.order.OrderNo, ChannelID: partial.ChannelID,
+		Status: constants.PaymentStatusSuccess, Amount: partial.Amount, Currency: partial.Currency,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := fixture.confirmPayment(partial.ID); !errors.Is(err, paymentapp.ErrPaymentCanceledOrderUnderpaid) {
 		t.Fatalf("err = %v, want ErrPaymentCanceledOrderUnderpaid", err)
+	}
+	if err := fixture.db.First(&coupon, coupon.ID).Error; err != nil || coupon.UsedCount != 0 {
+		t.Fatalf("underpaid payment must not reserve a coupon: used=%d, err=%v", coupon.UsedCount, err)
 	}
 	order := fixture.reloadOrder(t)
 	if order.Status != constants.OrderStatusCanceled || order.PaidAt != nil {

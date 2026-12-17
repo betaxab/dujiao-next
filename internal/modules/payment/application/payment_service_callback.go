@@ -6,6 +6,7 @@ import (
 	"time"
 
 	productcontract "github.com/dujiao-next/internal/modules/catalog/product/contract"
+	couponcontract "github.com/dujiao-next/internal/modules/coupon/contract"
 	orderapp "github.com/dujiao-next/internal/modules/order/application"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	paymentcontract "github.com/dujiao-next/internal/modules/payment/contract"
@@ -296,6 +297,9 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 			manualRecover = true
 			if lockedOrder.Status == constants.OrderStatusCanceled {
 				if err := orderapp.ReopenCanceledOrderInTx(tx, lockedOrder, now); err != nil {
+					if couponcontract.IsUsageLimitReached(err) {
+						return ErrPaymentCanceledOrderCouponLimitReached
+					}
 					return err
 				}
 				reopened = true
@@ -320,6 +324,14 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 		coveredOnlineAmount := paymentCoveredOrderAmount(lockedPayment, input.Amount.Decimal)
 		underpaid := status == constants.PaymentStatusSuccess && orderOpen &&
 			coveredOnlineAmount.LessThan(requiredOnlineAmount)
+
+		// 已取消订单的足额到账通知只尝试恢复用券，不自动履约。名额不足仍记录到账，补单时再校验。
+		if status == constants.PaymentStatusSuccess && lockedOrder.Status == constants.OrderStatusCanceled &&
+			lockedOrder.PaidAt == nil && lockedOrder.ParentID == nil && !coveredOnlineAmount.LessThan(requiredOnlineAmount) {
+			if err := orderapp.RestoreCouponUsageInTx(tx, lockedOrder, now); err != nil && !couponcontract.IsUsageLimitReached(err) {
+				return err
+			}
+		}
 
 		if manualRecover && underpaid {
 			// 已取消的混合支付订单：取消时余额部分已退回，重开后应付额变成全额，必然"欠付"。

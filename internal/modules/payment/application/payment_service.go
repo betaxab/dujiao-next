@@ -44,6 +44,8 @@ var (
 	ErrQueueUnavailable                    = errors.New("queue unavailable")
 	ErrPaymentUnderpaidCredited            = errors.New("payment underpaid already credited to wallet")
 	ErrPaymentCanceledOrderUnderpaid       = errors.New("canceled order payment does not cover total")
+	// ErrPaymentCanceledOrderCouponLimitReached 已取消订单补单时，原优惠券已达使用上限。
+	ErrPaymentCanceledOrderCouponLimitReached = errors.New("coupon usage limit reached for canceled order")
 )
 
 // PaymentService 支付服务
