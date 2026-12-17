@@ -127,11 +127,11 @@
           <div class="text-xs text-muted-foreground">{{ t('orderDetail.paidAtLabel') }}</div>
           <div class="mt-1.5 font-bold">{{ formatDate(order.paid_at) }}</div>
         </div>
-        <div v-if="order.expires_at" class="rounded-md border bg-secondary px-3.5 py-3">
+        <div v-if="!order.payment_review_required && order.expires_at" class="rounded-md border bg-secondary px-3.5 py-3">
           <div class="text-xs text-muted-foreground">{{ t('orderDetail.expiresAtLabel') }}</div>
           <div class="mt-1.5 font-bold">{{ formatDate(order.expires_at) }}</div>
         </div>
-        <div v-if="order.canceled_at" class="rounded-md border bg-secondary px-3.5 py-3">
+        <div v-if="!order.payment_review_required && order.canceled_at" class="rounded-md border bg-secondary px-3.5 py-3">
           <div class="text-xs text-muted-foreground">{{ t('orderDetail.canceledAtLabel') }}</div>
           <div class="mt-1.5 font-bold">{{ formatDate(order.canceled_at) }}</div>
         </div>

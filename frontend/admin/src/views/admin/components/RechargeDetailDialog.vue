@@ -169,7 +169,7 @@ const submitManualRefund = async () => {
                 <a :href="adminUrl(`/users/${item.user_id}`)" target="_blank" rel="noopener" class="text-primary hover:underline">#{{ item.user_id }}</a>
                 <div class="break-all">{{ item.user?.display_name }} {{ item.user?.email }}</div>
               </div>
-              <div v-else-if="field === 'status'" class="text-sm text-foreground">{{ rechargeStatusLabel(t, item.status) }}</div>
+              <div v-else-if="field === 'status'" class="text-sm text-foreground">{{ item.payment_review_required ? t('admin.orders.paymentReview') : rechargeStatusLabel(t, item.status) }}</div>
               <a v-else-if="field === 'channel'" :href="adminUrl(`/payment-channels?channel_id=${item.channel_id}`)" target="_blank" rel="noopener" class="text-primary hover:underline">{{ item.channel_name || `#${item.channel_id}` }}</a>
               <span v-else-if="field === 'createdAt'">{{ formatDate(item.created_at) }}</span>
               <span v-else-if="field === 'paidAt'">{{ formatDate(item.paid_at) || '-' }}</span>
@@ -275,7 +275,7 @@ const submitManualRefund = async () => {
                       <div class="text-muted-foreground">{{ t('admin.payments.ipCheckReason') }}：{{ paymentIPCheckReason }}</div>
                       <div class="font-mono text-muted-foreground">
                         {{ t('admin.payments.ipCheckOrderIP') }}：{{ paymentIPCheck.orderIP || t('admin.payments.ipCheckEmpty') }}
-                        · {{ t('admin.payments.ipCheckPayerIP') }}：{{ paymentIPCheck.payerIP || t('admin.payments.ipCheckEmpty') }}
+                        <span class="block">{{ t('admin.payments.ipCheckPayerIP') }}：{{ paymentIPCheck.payerIP || t('admin.payments.ipCheckEmpty') }}</span>
                       </div>
                     </template>
                   </div>

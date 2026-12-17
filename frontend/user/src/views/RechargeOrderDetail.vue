@@ -25,7 +25,10 @@
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <div class="text-xs text-muted-foreground">{{ t('personalCenter.wallet.rechargeNoLabel') }}</div>
-              <div class="text-sm font-semibold text-foreground mt-1">{{ recharge.recharge_no }}</div>
+              <div class="flex items-center gap-1 text-sm font-semibold text-foreground mt-1">
+                {{ recharge.recharge_no }}
+                <CopyButton v-if="recharge.payment_review_required" :value="recharge.recharge_no" :label="t('payment.copyRechargeNo')" :show-label="false" class="size-6 shrink-0 cursor-pointer" />
+              </div>
               <div class="text-xs text-muted-foreground mt-2">{{ t('rechargeOrder.createdAtLabel') }}：{{ formatDate(recharge.created_at) }}</div>
             </div>
             <div class="flex flex-col items-start md:items-end gap-2">
@@ -33,12 +36,15 @@
               <div class="text-lg font-bold text-foreground">{{ formatMoney(recharge.amount, recharge.currency) }}</div>
             </div>
             <div class="flex items-center gap-3">
-              <Badge :variant="rechargeStatusVariant(recharge.status)" size="sm">
+              <PaymentReviewBadge v-if="recharge.payment_review_required" />
+              <Badge v-else :variant="rechargeStatusVariant(recharge.status)" size="sm">
                 {{ rechargeStatusText(recharge.status) }}
               </Badge>
             </div>
           </div>
         </div>
+
+        <PaymentReviewNotice v-if="recharge.payment_review_required" recharge />
 
         <!-- 金额明细 -->
         <div class="theme-float rounded-[22px] bg-card p-5 md:p-6">
@@ -150,6 +156,9 @@
 </template>
 
 <script setup lang="ts">
+import CopyButton from '@/components/reseller-console/ResellerCopyButton.vue'
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
+import PaymentReviewNotice from '@/components/shared/PaymentReviewNotice.vue'
 import { useI18n } from 'vue-i18n'
 import { ExternalLink } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'

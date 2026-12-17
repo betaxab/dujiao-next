@@ -468,6 +468,7 @@ func (h *AdminHandler) GetRechargeDetail(c *gin.Context) {
 		copy.QRCode = ""
 		payment = &copy
 		item.PaymentStatus = payment.Status
+		item.PaymentReviewRequired = payment.Status == constants.PaymentStatusSuccess && payment.ExceptionCode == constants.PaymentExceptionPayerIPMismatch
 	}
 	refunds, err := h.wallets.ListRechargeRefunds(id)
 	if err != nil {

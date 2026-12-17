@@ -155,6 +155,7 @@ export interface AdminFulfillment {
 }
 
 export interface AdminOrder {
+  payment_review_required?: boolean
   id: number
   order_no: string
   parent_id?: number

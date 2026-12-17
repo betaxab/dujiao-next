@@ -276,11 +276,12 @@
                     <div class="mt-0.5 font-mono text-xs text-muted-foreground">{{ formatDate(order.created_at) }}</div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
-                    <Badge :variant="statusVariant(order.status)" size="sm">{{ statusLabel(order.status) }}</Badge>
+                    <PaymentReviewBadge v-if="order.payment_review_required" />
+                    <Badge v-else :variant="statusVariant(order.status)" size="sm">{{ statusLabel(order.status) }}</Badge>
                     <RouterLink :to="`/orders/${order.order_no}`" class="theme-pill-link">
                       {{ t('orders.viewDetails') }}<ChevronRight class="h-3.5 w-3.5" aria-hidden="true" />
                     </RouterLink>
-                    <Button v-if="order.status === 'pending_payment'" as-child size="sm" class="rounded-[9px] bg-primary text-primary-foreground hover:bg-primary/90">
+                    <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" as-child size="sm" class="rounded-[9px] bg-primary text-primary-foreground hover:bg-primary/90">
                       <RouterLink :to="`/pay?order_no=${order.order_no}`">{{ t('orders.payNow') }}</RouterLink>
                     </Button>
                   </div>
@@ -311,6 +312,7 @@
 </template>
 
 <script setup lang="ts">
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
 import { useI18n } from 'vue-i18n'
 import { BadgePercent, ChevronRight, Crown, Percent, ShieldCheck, ShoppingBag } from 'lucide-vue-next'
 import { getImageUrl } from '../../utils/image'

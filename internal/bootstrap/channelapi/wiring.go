@@ -219,6 +219,7 @@ func mapError(err error) error {
 		{manualform.ErrFieldInvalid, channeltransport.ErrManualFormFieldInvalid},
 		{manualform.ErrTypeInvalid, channeltransport.ErrManualFormTypeInvalid},
 		{manualform.ErrOptionInvalid, channeltransport.ErrManualFormOptionInvalid},
+		{paymentapp.ErrPaymentReviewRequired, channeltransport.ErrOrderStatusInvalid},
 		{paymentapp.ErrPaymentInvalid, channeltransport.ErrPaymentInvalid},
 		{orderapp.ErrOrderNotFound, channeltransport.ErrOrderNotFound},
 		{orderapp.ErrOrderStatusInvalid, channeltransport.ErrOrderStatusInvalid},

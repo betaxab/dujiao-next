@@ -48,6 +48,9 @@ type Order struct {
 	// 关联
 	Fulfillment *fulfillmentdomain.Fulfillment `gorm:"foreignKey:OrderID" json:"fulfillment,omitempty"` // 交付记录
 	Children    []Order                        `gorm:"foreignKey:ParentID" json:"children,omitempty"`   // 子订单
+
+	// PaymentReviewRequired 由支付记录推导，不写入订单表。
+	PaymentReviewRequired bool `gorm:"-" json:"payment_review_required,omitempty"`
 }
 
 // TableName 指定表名

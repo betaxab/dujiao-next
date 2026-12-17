@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/persistence/gormutil"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -260,6 +261,8 @@ func (s *Store) GetRechargeOrderByPaymentIDForUpdate(paymentID uint) (*walletdom
 	return &order, nil
 }
 
+const rechargeReviewCondition = "EXISTS (SELECT 1 FROM payments p WHERE p.id = wallet_recharge_orders.payment_id AND p.deleted_at IS NULL AND p.status = ? AND p.exception_code = ?)"
+
 func applyRechargeFilters(query *gorm.DB, filter walletcontract.RechargeListFilter, includeStatus bool) *gorm.DB {
 	query = query.Where("wallet_recharge_orders.deleted_at IS NULL")
 	if filter.RechargeNo != "" {
@@ -286,7 +289,12 @@ func applyRechargeFilters(query *gorm.DB, filter walletcontract.RechargeListFilt
 		query = query.Where("wallet_recharge_orders.channel_type = ?", filter.ChannelType)
 	}
 	if includeStatus && filter.Status != "" {
-		query = query.Where("wallet_recharge_orders.status = ?", filter.Status)
+		if filter.Status == "payment_review" {
+			query = query.Where(rechargeReviewCondition, constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch)
+		} else {
+			query = query.Where("wallet_recharge_orders.status = ?", filter.Status).
+				Where("NOT "+rechargeReviewCondition, constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch)
+		}
 	}
 	if filter.CreatedFrom != nil {
 		query = query.Where("wallet_recharge_orders.created_at >= ?", *filter.CreatedFrom)
@@ -311,6 +319,7 @@ func (s *Store) ListRechargeOrdersAdmin(filter walletcontract.RechargeListFilter
 	}
 	var orders []walletdomain.RechargeOrder
 	if err := gormutil.ApplyPagination(query, filter.Page, filter.PageSize).
+		Select("wallet_recharge_orders.*, "+rechargeReviewCondition+" AS payment_review_required", constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch).
 		Order("wallet_recharge_orders.id DESC").
 		Find(&orders).Error; err != nil {
 		return nil, 0, err
@@ -328,18 +337,18 @@ func (s *Store) StatsRechargeOrders(filter walletcontract.RechargeListFilter) (m
 		query = query.Where("wallet_recharge_orders.user_id = ?", filter.UserID)
 	}
 	type row struct {
-		Status string
-		Count  int64
+		DisplayStatus string
+		Count         int64
 	}
 	var rows []row
-	if err := query.Select("wallet_recharge_orders.status as status, COUNT(*) as count").
-		Group("wallet_recharge_orders.status").
+	if err := query.Select("CASE WHEN "+rechargeReviewCondition+" THEN 'payment_review' ELSE wallet_recharge_orders.status END AS display_status, COUNT(*) AS count", constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch).
+		Group("display_status").
 		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	result := make(map[string]int64, len(rows))
 	for _, item := range rows {
-		result[item.Status] = item.Count
+		result[item.DisplayStatus] = item.Count
 	}
 	return result, nil
 }

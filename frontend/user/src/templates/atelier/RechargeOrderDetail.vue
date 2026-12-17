@@ -28,7 +28,10 @@
           <div class="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <div class="text-xs text-muted-foreground">{{ t('personalCenter.wallet.rechargeNoLabel') }}</div>
-              <div class="mt-1 font-mono text-sm font-semibold text-foreground">{{ recharge.recharge_no }}</div>
+              <div class="flex items-center gap-1 mt-1 font-mono text-sm font-semibold text-foreground">
+                {{ recharge.recharge_no }}
+                <CopyButton v-if="recharge.payment_review_required" :value="recharge.recharge_no" :label="t('payment.copyRechargeNo')" :show-label="false" class="size-6 shrink-0 cursor-pointer" />
+              </div>
               <div class="mt-1.5 text-xs text-muted-foreground">
                 {{ t('rechargeOrder.createdAtLabel') }}：<span class="font-mono">{{ formatDate(recharge.created_at) }}</span>
               </div>
@@ -39,11 +42,14 @@
                 {{ formatMoney(recharge.amount, recharge.currency) }}
               </div>
             </div>
-            <Badge :variant="rechargeStatusVariant(recharge.status)" size="sm" class="self-start md:self-auto">
+            <PaymentReviewBadge v-if="recharge.payment_review_required" />
+            <Badge v-else :variant="rechargeStatusVariant(recharge.status)" size="sm" class="self-start md:self-auto">
               {{ rechargeStatusText(recharge.status) }}
             </Badge>
           </div>
         </section>
+
+        <PaymentReviewNotice v-if="recharge.payment_review_required" recharge />
 
         <!-- 金额明细 -->
         <section class="atelier-card rounded-[16px] bg-card p-5 md:p-6">
@@ -162,6 +168,9 @@
 </template>
 
 <script setup lang="ts">
+import CopyButton from '@/components/reseller-console/ResellerCopyButton.vue'
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
+import PaymentReviewNotice from '@/components/shared/PaymentReviewNotice.vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeft, ExternalLink } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'

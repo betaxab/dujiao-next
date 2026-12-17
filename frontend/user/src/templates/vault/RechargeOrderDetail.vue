@@ -26,15 +26,21 @@
       <div class="mb-[18px] flex flex-wrap items-start justify-between gap-[18px] rounded-xl border bg-card p-[22px]">
         <div>
           <div class="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{{ t('personalCenter.wallet.rechargeNoLabel') }}</div>
-          <div class="mt-1 font-bold">{{ recharge.recharge_no }}</div>
+          <div class="flex items-center gap-1 mt-1 font-bold">
+            {{ recharge.recharge_no }}
+            <CopyButton v-if="recharge.payment_review_required" :value="recharge.recharge_no" :label="t('payment.copyRechargeNo')" :show-label="false" class="size-6 shrink-0 cursor-pointer" />
+          </div>
           <div class="mt-1.5 text-[13px] text-muted-foreground">{{ t('rechargeOrder.createdAtLabel') }}：{{ formatDate(recharge.created_at) }}</div>
         </div>
         <div>
           <div class="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">{{ t('rechargeOrder.rechargeAmount') }}</div>
           <div class="mt-1 text-2xl font-extrabold tabular-nums">{{ formatMoney(recharge.amount, recharge.currency) }}</div>
         </div>
-        <Badge :variant="rechargeStatusVariant(recharge.status)" class="rounded-full">{{ rechargeStatusText(recharge.status) }}</Badge>
+        <PaymentReviewBadge v-if="recharge.payment_review_required" />
+        <Badge v-else :variant="rechargeStatusVariant(recharge.status)" class="rounded-full">{{ rechargeStatusText(recharge.status) }}</Badge>
       </div>
+
+      <PaymentReviewNotice v-if="recharge.payment_review_required" recharge class="mb-[18px]" />
 
       <!-- 金额明细 -->
       <section class="mb-[18px] rounded-xl border bg-card p-[22px]">
@@ -126,6 +132,9 @@
 </template>
 
 <script setup lang="ts">
+import CopyButton from '@/components/reseller-console/ResellerCopyButton.vue'
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
+import PaymentReviewNotice from '@/components/shared/PaymentReviewNotice.vue'
 import { useI18n } from 'vue-i18n'
 import { AlertCircle, CheckCircle2 } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'

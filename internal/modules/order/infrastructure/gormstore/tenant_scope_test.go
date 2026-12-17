@@ -9,6 +9,7 @@ import (
 
 	fulfillmentdomain "github.com/dujiao-next/internal/modules/fulfillment/domain"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
+	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
@@ -27,7 +28,7 @@ func openOrderTenantScopeTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	if err := db.AutoMigrate(&userdomain.User{}, &orderdomain.Order{}, &orderdomain.OrderItem{}, &fulfillmentdomain.Fulfillment{}); err != nil {
+	if err := db.AutoMigrate(&paymentdomain.Payment{}, &userdomain.User{}, &orderdomain.Order{}, &orderdomain.OrderItem{}, &fulfillmentdomain.Fulfillment{}); err != nil {
 		t.Fatalf("migrate failed: %v", err)
 	}
 	return db

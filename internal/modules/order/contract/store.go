@@ -22,6 +22,7 @@ import (
 type Store interface {
 	Create(order *orderdomain.Order, items []orderdomain.OrderItem) error
 	GetByID(id uint) (*orderdomain.Order, error)
+	PaymentReviewOrderIDs(orderIDs []uint) (map[uint]bool, error)
 	GetByIDs(ids []uint) ([]orderdomain.Order, error)
 	ResolveReceiverEmailByOrderID(orderID uint) (string, error)
 	GetByIDAndUser(id uint, userID uint) (*orderdomain.Order, error)

@@ -1219,6 +1219,11 @@
     }
   },
   "payment": {
+    "copyOrderNo": "复制订单号",
+    "copyRechargeNo": "复制充值单号",
+    "reviewRequired": "待核实",
+    "reviewNotice": "当前支付需要人工核实，请勿重复付款。请提供订单号并联系客服处理。",
+    "rechargeReviewNotice": "本次充值需要人工核实，请勿重复付款。请提供充值单号并联系客服处理。",
     "title": "发起支付",
     "subtitle": "选择支付方式并完成支付",
     "backToOrders": "返回订单",

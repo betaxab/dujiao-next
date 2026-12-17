@@ -724,7 +724,7 @@ func (s *OrderService) createOrder(input orderCreateParams) (*orderdomain.Order,
 					"error", fetchErr,
 				)
 			} else if full != nil {
-				if cancelErr := s.cancelOrderWithChildren(full, true); cancelErr != nil {
+				if cancelErr := s.cancelOrderWithChildren(full, false); cancelErr != nil {
 					logger.Errorw("order_timeout_rollback_cancel_failed",
 						"order_id", order.ID,
 						"order_no", order.OrderNo,

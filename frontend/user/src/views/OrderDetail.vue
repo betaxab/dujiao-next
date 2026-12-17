@@ -57,7 +57,10 @@
           <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <div class="text-xs text-muted-foreground">{{ t('orders.orderNo') }}</div>
-              <div class="text-sm font-semibold text-foreground mt-1">{{ order.order_no }}</div>
+              <div class="flex items-center gap-1 text-sm font-semibold text-foreground mt-1">
+                {{ order.order_no }}
+                <CopyButton v-if="order.payment_review_required" :value="order.order_no" :label="t('payment.copyOrderNo')" :show-label="false" class="size-6 shrink-0 cursor-pointer" />
+              </div>
                 <div class="text-xs text-muted-foreground mt-2">{{ t('orderDetail.createdAtLabel') }}：{{ formatDate(order.created_at) }}</div>
             </div>
             <div class="flex flex-col items-start md:items-end gap-2">
@@ -66,18 +69,21 @@
                 order.currency) }}</div>
             </div>
             <div class="flex items-center gap-3">
-              <Badge :variant="statusVariant(order.status)" size="sm">
+              <PaymentReviewBadge v-if="order.payment_review_required" />
+              <Badge v-else :variant="statusVariant(order.status)" size="sm">
                 {{ statusLabel(order.status) }}
               </Badge>
-              <Button v-if="order.status === 'pending_payment'" as-child size="sm" class="rounded-full bg-foreground font-semibold text-background hover:bg-foreground/85">
+              <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" as-child size="sm" class="rounded-full bg-foreground font-semibold text-background hover:bg-foreground/85">
                 <router-link :to="`/pay?order_no=${order.order_no}`">{{ t('orderDetail.payNow') }}</router-link>
               </Button>
-              <Button v-if="order.status === 'pending_payment'" variant="destructive" size="sm" @click="cancelOrder">
+              <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" variant="destructive" size="sm" @click="cancelOrder">
                 {{ t('orderDetail.cancel') }}
               </Button>
             </div>
           </div>
         </div>
+
+        <PaymentReviewNotice v-if="order.payment_review_required" />
 
         <div v-if="order.children && order.children.length > 0"
           class="theme-float rounded-[22px] bg-card p-5 md:p-6">
@@ -414,11 +420,11 @@
               <div class="text-xs text-muted-foreground">{{ t('orderDetail.paidAtLabel') }}</div>
               <div class="text-foreground mt-1">{{ formatDate(order.paid_at) }}</div>
             </div>
-            <div v-if="order.expires_at" class="rounded-2xl bg-secondary/60 p-4">
+            <div v-if="!order.payment_review_required && order.expires_at" class="rounded-2xl bg-secondary/60 p-4">
               <div class="text-xs text-muted-foreground">{{ t('orderDetail.expiresAtLabel') }}</div>
               <div class="text-foreground mt-1">{{ formatDate(order.expires_at) }}</div>
             </div>
-            <div v-if="order.canceled_at" class="rounded-2xl bg-secondary/60 p-4">
+            <div v-if="!order.payment_review_required && order.canceled_at" class="rounded-2xl bg-secondary/60 p-4">
               <div class="text-xs text-muted-foreground">{{ t('orderDetail.canceledAtLabel') }}</div>
               <div class="text-foreground mt-1">{{ formatDate(order.canceled_at) }}</div>
             </div>
@@ -430,6 +436,9 @@
 </template>
 
 <script setup lang="ts">
+import CopyButton from '@/components/reseller-console/ResellerCopyButton.vue'
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
+import PaymentReviewNotice from '@/components/shared/PaymentReviewNotice.vue'
 import { Copy, Check, Download, Info } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { Badge } from '@/components/ui/badge'

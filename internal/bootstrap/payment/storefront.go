@@ -124,6 +124,7 @@ func mapTransportError(err error) error {
 		{orderapp.ErrCardSecretInsufficient, paymenttransport.ErrCardSecretInsufficient},
 		{orderapp.ErrManualStockInsufficient, paymenttransport.ErrManualStockInsufficient},
 		{paymentapp.ErrPaymentUnderpaidCredited, paymenttransport.ErrPaymentUnderpaidCredited},
+		{paymentapp.ErrPaymentReviewRequired, paymenttransport.ErrPaymentReviewRequired},
 		{paymentapp.ErrPaymentCanceledOrderCouponLimitReached, paymenttransport.ErrPaymentCanceledOrderCouponLimitReached},
 		{paymentapp.ErrPaymentCanceledOrderUnderpaid, paymenttransport.ErrPaymentCanceledOrderUnderpaid},
 	} {

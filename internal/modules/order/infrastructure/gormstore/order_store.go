@@ -422,6 +422,46 @@ func (r *Store) ListChildren(parentID uint) ([]orderdomain.Order, error) {
 	return orders, nil
 }
 
+// reviewPayments 只按已到账且尚未解除的异常判断，不能只看最后一次支付尝试。
+func (r *Store) reviewPayments() *gorm.DB {
+	return r.db.Table("payments").Where("deleted_at IS NULL AND status = ? AND exception_code = ?",
+		constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch)
+}
+
+func (r *Store) PaymentReviewOrderIDs(orderIDs []uint) (map[uint]bool, error) {
+	if len(orderIDs) == 0 {
+		return nil, nil
+	}
+	var ids []uint
+	if err := r.reviewPayments().Where("order_id IN ?", orderIDs).Distinct().Pluck("order_id", &ids).Error; err != nil {
+		return nil, err
+	}
+	result := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		result[id] = true
+	}
+	return result, nil
+}
+
+// payment_review 仅用于筛选和统计，不写入业务订单状态。
+const reviewCondition = "orders.paid_at IS NULL AND orders.status IN ? AND orders.id IN (?)"
+
+func (r *Store) reviewArgs() []any {
+	return []any{[]string{constants.OrderStatusPendingPayment, constants.OrderStatusCanceled}, r.reviewPayments().Select("order_id")}
+}
+
+func (r *Store) filterDisplayStatus(query *gorm.DB, status string) *gorm.DB {
+	switch status {
+	case "":
+		return query
+	case "payment_review":
+		return query.Where(reviewCondition, r.reviewArgs()...)
+	case constants.OrderStatusPendingPayment, constants.OrderStatusCanceled:
+		query = query.Where("NOT ("+reviewCondition+")", r.reviewArgs()...)
+	}
+	return query.Where("orders.status = ?", status)
+}
+
 // ListAdmin 管理端订单列表
 func (r *Store) ListAdmin(filter ordercontract.ListFilter) ([]orderdomain.Order, int64, error) {
 	var orders []orderdomain.Order
@@ -451,9 +491,7 @@ func (r *Store) ListAdmin(filter ordercontract.ListFilter) ([]orderdomain.Order,
 			like, like, like, like, like,
 		)
 	}
-	if filter.Status != "" {
-		query = query.Where("status = ?", filter.Status)
-	}
+	query = r.filterDisplayStatus(query, filter.Status)
 	if filter.OrderNo != "" {
 		query = query.Where("order_no = ?", filter.OrderNo)
 	}
@@ -528,9 +566,7 @@ func (r *Store) ListByUser(filter ordercontract.ListFilter) ([]orderdomain.Order
 	var orders []orderdomain.Order
 	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND user_id = ? AND parent_id IS NULL", filter.UserID)
 
-	if filter.Status != "" {
-		query = query.Where("status = ?", filter.Status)
-	}
+	query = r.filterDisplayStatus(query, filter.Status)
 	if filter.OrderNo != "" {
 		query = query.Where("order_no LIKE ?", "%"+filter.OrderNo+"%")
 	}
@@ -557,18 +593,21 @@ func (r *Store) StatsByUser(filter ordercontract.ListFilter) (map[string]int64, 
 		query = query.Where("order_no LIKE ?", "%"+filter.OrderNo+"%")
 	}
 
-	type row struct {
-		Status string
-		Count  int64
+	return r.displayStatusCounts(query)
+}
+
+func (r *Store) displayStatusCounts(query *gorm.DB) (map[string]int64, error) {
+	var rows []struct {
+		DisplayStatus string
+		Count         int64
 	}
-	var rows []row
-	if err := query.Select("status, COUNT(*) as count").Group("status").Scan(&rows).Error; err != nil {
+	if err := query.Select("CASE WHEN "+reviewCondition+" THEN 'payment_review' ELSE orders.status END AS display_status, COUNT(*) AS count", r.reviewArgs()...).
+		Group("display_status").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-
 	result := make(map[string]int64, len(rows))
 	for _, item := range rows {
-		result[item.Status] = item.Count
+		result[item.DisplayStatus] = item.Count
 	}
 	return result, nil
 }
@@ -579,9 +618,7 @@ func (r *Store) ListByUserScoped(filter ordercontract.ListFilter, scope ordercon
 	query := r.db.Model(&orderdomain.Order{}).Where("orders.deleted_at IS NULL AND user_id = ? AND parent_id IS NULL", filter.UserID)
 	query = applyTenantScope(query, scope)
 
-	if filter.Status != "" {
-		query = query.Where("status = ?", filter.Status)
-	}
+	query = r.filterDisplayStatus(query, filter.Status)
 	if filter.OrderNo != "" {
 		query = query.Where("order_no LIKE ?", "%"+filter.OrderNo+"%")
 	}
@@ -607,20 +644,7 @@ func (r *Store) StatsByUserScoped(filter ordercontract.ListFilter, scope orderco
 		query = query.Where("order_no LIKE ?", "%"+filter.OrderNo+"%")
 	}
 
-	type row struct {
-		Status string
-		Count  int64
-	}
-	var rows []row
-	if err := query.Select("status, COUNT(*) as count").Group("status").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-
-	result := make(map[string]int64, len(rows))
-	for _, item := range rows {
-		result[item.Status] = item.Count
-	}
-	return result, nil
+	return r.displayStatusCounts(query)
 }
 
 // ListByGuest 获取游客订单列表

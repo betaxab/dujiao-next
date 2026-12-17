@@ -11,9 +11,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dujiao-next/internal/constants"
+	cardsecretdomain "github.com/dujiao-next/internal/modules/cardsecret/domain"
+	coupondomain "github.com/dujiao-next/internal/modules/coupon/domain"
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
+	orderapp "github.com/dujiao-next/internal/modules/order/application"
+	ordercontract "github.com/dujiao-next/internal/modules/order/contract"
 	orderdomain "github.com/dujiao-next/internal/modules/order/domain"
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
@@ -801,4 +806,177 @@ func TestHandleSyncCallbackEpayPayerIPCheck(t *testing.T) {
 			t.Fatalf("expected 1 outbound query call, got %d", queryCalls.Load())
 		}
 	})
+}
+
+func TestPaymentReviewOrderLifecycle(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		late, taken, perUser bool
+	}{
+		{name: "review before expiry"},
+		{name: "late callback reserves available coupon", late: true},
+		{name: "late callback with exhausted coupon", late: true, taken: true},
+		{name: "late callback with exhausted user quota", late: true, taken: true, perUser: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, db := setupPaymentServiceWalletTest(t)
+			if err := db.AutoMigrate(&coupondomain.Coupon{}, &coupondomain.CouponUsage{}, &cardsecretdomain.Secret{}); err != nil {
+				t.Fatal(err)
+			}
+			orders := orderapp.NewOrderService(orderapp.OrderServiceOptions{OrderStore: svc.orderRepo, WalletService: svc.walletSvc})
+			amount := money.FromDecimal(decimal.NewFromInt(30))
+			coupon := coupondomain.Coupon{Code: "ONCE", UsageLimit: 1, UsedCount: 1}
+			if tc.perUser {
+				coupon.UsageLimit = 0
+				coupon.PerUserLimit = 1
+			}
+			if err := db.Create(&coupon).Error; err != nil {
+				t.Fatal(err)
+			}
+			order := orderdomain.Order{OrderNo: "E-REVIEW", UserID: 42, Status: constants.OrderStatusPendingPayment, Currency: "CNY", TotalAmount: amount, CouponID: &coupon.ID, DiscountAmount: money.FromDecimal(decimal.NewFromInt(5))}
+			if err := db.Create(&order).Error; err != nil {
+				t.Fatal(err)
+			}
+			item := orderdomain.OrderItem{OrderID: order.ID, ProductID: 7, Quantity: 1, TitleJSON: jsonmap.JSON{"zh-CN": "测试商品"}, FulfillmentType: constants.FulfillmentTypeAuto}
+			if err := db.Create(&item).Error; err != nil {
+				t.Fatal(err)
+			}
+			secret := cardsecretdomain.Secret{ProductID: item.ProductID, OrderID: &order.ID, Status: cardsecretdomain.StatusReserved, Secret: "test"}
+			if err := db.Create(&secret).Error; err != nil {
+				t.Fatal(err)
+			}
+			assertSecret := func(status string) {
+				t.Helper()
+				var current cardsecretdomain.Secret
+				if err := db.First(&current, secret.ID).Error; err != nil || current.Status != status {
+					t.Fatalf("card status %s, want %s, err: %v", current.Status, status, err)
+				}
+			}
+			usage := coupondomain.CouponUsage{OrderID: order.ID, UserID: order.UserID, CouponID: coupon.ID, DiscountAmount: order.DiscountAmount}
+			if err := db.Create(&usage).Error; err != nil {
+				t.Fatal(err)
+			}
+			payment := paymentdomain.Payment{OrderID: order.ID, ChannelID: 1, ProviderType: constants.PaymentProviderEpay, Amount: amount, Currency: order.Currency, Status: constants.PaymentStatusPending}
+			if err := db.Create(&payment).Error; err != nil {
+				t.Fatal(err)
+			}
+			expire := func() {
+				t.Helper()
+				if err := db.Model(&order).Update("expires_at", time.Now().Add(-time.Minute)).Error; err != nil {
+					t.Fatal(err)
+				}
+				if tc.late {
+					if _, err := orders.CancelExpiredOrder(order.ID); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if _, err := orders.GetOrderByUserOrderNo(order.OrderNo, order.UserID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				assertSecret(cardsecretdomain.StatusAvailable)
+			}
+			assertUses := func(total int, own int64) {
+				t.Helper()
+				var current coupondomain.Coupon
+				var count int64
+				if err := db.First(&current, coupon.ID).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := db.Model(&coupondomain.CouponUsage{}).Where("order_id=? AND deleted_at IS NULL", order.ID).Count(&count).Error; err != nil {
+					t.Fatal(err)
+				}
+				if current.UsedCount != total || count != own {
+					t.Fatalf("coupon used %d, own %d, want %d/%d", current.UsedCount, count, total, own)
+				}
+			}
+			if tc.late {
+				expire()
+				assertUses(0, 0)
+				if tc.taken {
+					usage.ID = 0
+					usage.OrderID = order.ID + 1
+					if err := db.Create(&usage).Error; err != nil {
+						t.Fatal(err)
+					}
+					if err := db.Model(&coupon).Update("used_count", 1).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			callback := PaymentCallbackInput{PaymentID: payment.ID, OrderNo: order.OrderNo, ChannelID: payment.ChannelID, Amount: amount, Currency: order.Currency, Status: constants.PaymentStatusSuccess, payerIPMismatch: true}
+			if _, err := svc.HandleCallback(callback); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.HandleCallback(callback); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.late {
+				if _, err := orders.UpdateOrderStatus(order.ID, constants.OrderStatusCanceled); !errors.Is(err, orderapp.ErrOrderStatusInvalid) {
+					t.Fatalf("admin cancel: %v", err)
+				}
+				if _, err := orders.CancelOrder(order.ID, order.UserID); !errors.Is(err, orderapp.ErrOrderCancelNotAllowed) {
+					t.Fatalf("cancel: %v", err)
+				}
+				for _, input := range []CreatePaymentInput{{OrderID: order.ID, ChannelID: 1}, {OrderID: order.ID, ChannelID: 2}, {OrderID: order.ID, UseBalance: true}} {
+					if _, err := svc.CreatePayment(input); !errors.Is(err, ErrPaymentReviewRequired) {
+						t.Fatalf("create: %v", err)
+					}
+				}
+				other := payment
+				other.ID = 0
+				other.ChannelID = 2
+				other.PayURL = "https://example.invalid/pay"
+				other.FeePolicy = constants.PaymentFeePolicyNone
+				if err := db.Create(&other).Error; err != nil {
+					t.Fatal(err)
+				}
+				if link, err := svc.paymentRepo.GetLatestPendingByOrder(order.ID, time.Now()); err != nil || link != nil {
+					t.Fatalf("latest payment: %v, %v", link, err)
+				}
+				second := callback
+				second.PaymentID, second.ChannelID, second.payerIPMismatch = other.ID, other.ChannelID, false
+				result, err := svc.HandleCallback(second)
+				if err != nil || result.ExceptionCode != constants.PaymentExceptionDuplicateSucceeded {
+					t.Fatalf("other success: %v %v", result, err)
+				}
+				if _, err := svc.ManualConfirmPayment(ManualConfirmPaymentInput{OrderID: order.ID, PaymentID: other.ID, AdminID: 1}); !errors.Is(err, ErrPaymentReviewRequired) {
+					t.Fatalf("wrong payment: %v", err)
+				}
+				expire()
+			}
+			detail, err := orders.GetOrderByUserOrderNo(order.OrderNo, order.UserID)
+			if err != nil || !detail.PaymentReviewRequired || detail.Status != constants.OrderStatusCanceled {
+				t.Fatalf("detail: %+v, %v", detail, err)
+			}
+			filter := ordercontract.ListFilter{UserID: order.UserID, Status: "payment_review", Page: 1, PageSize: 10}
+			list, total, err := orders.ListOrdersByUser(filter)
+			if err != nil || total != 1 || len(list) != 1 || !list[0].PaymentReviewRequired {
+				t.Fatalf("list: %v %d %v", list, total, err)
+			}
+			stats, err := svc.orderRepo.StatsByUser(filter)
+			if err != nil || stats["payment_review"] != 1 || stats["canceled"] != 0 {
+				t.Fatalf("stats: %v %v", stats, err)
+			}
+			confirm := ManualConfirmPaymentInput{OrderID: order.ID, PaymentID: payment.ID, AdminID: 1}
+			if tc.taken {
+				assertUses(1, 0)
+				if _, err := svc.ManualConfirmPayment(confirm); !errors.Is(err, ErrPaymentCanceledOrderCouponLimitReached) {
+					t.Fatalf("coupon reuse: %v", err)
+				}
+				assertUses(1, 0)
+				return
+			}
+			assertUses(1, 1)
+			if _, err := svc.ManualConfirmPayment(confirm); err != nil {
+				t.Fatal(err)
+			}
+			assertUses(1, 1)
+			assertSecret(cardsecretdomain.StatusReserved)
+			detail, err = orders.GetOrderByUserOrderNo(order.OrderNo, order.UserID)
+			if err != nil || detail.PaymentReviewRequired || detail.PaidAt == nil {
+				t.Fatalf("recovered: %+v, %v", detail, err)
+			}
+		})
+	}
 }

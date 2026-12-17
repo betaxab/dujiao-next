@@ -1271,6 +1271,11 @@
     }
   },
   "payment": {
+    "copyOrderNo": "複製訂單編號",
+    "copyRechargeNo": "複製儲值單號",
+    "reviewRequired": "待核實",
+    "reviewNotice": "目前付款需要人工核實，請勿重複付款。請提供訂單編號並聯絡客服處理。",
+    "rechargeReviewNotice": "本次儲值需要人工核實，請勿重複付款。請提供儲值單號並聯絡客服處理。",
     "title": "發起支付",
     "subtitle": "選擇支付方式並完成支付",
     "backToOrders": "返回訂單",

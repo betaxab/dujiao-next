@@ -154,7 +154,7 @@ const changePageSize = (size: number) => {
 
 const canUpdateStatus = (order: AdminOrder) => {
   if (!order) return false
-  return order.status !== 'completed' && order.status !== 'canceled' && order.status !== 'partially_refunded' && order.status !== 'refunded'
+  return !order.payment_review_required && order.status !== 'completed' && order.status !== 'canceled' && order.status !== 'partially_refunded' && order.status !== 'refunded'
 }
 
 const updateStatus = async (order: AdminOrder) => {
@@ -317,6 +317,7 @@ watch(
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">{{ t('admin.orders.filterStatusAll') }}</SelectItem>
+              <SelectItem value="payment_review">{{ t('admin.orders.paymentReview') }}</SelectItem>
               <SelectItem value="pending_payment">{{ t('order.status.pending_payment') }}</SelectItem>
               <SelectItem value="paid">{{ t('order.status.paid') }}</SelectItem>
               <SelectItem value="fulfilling">{{ t('order.status.fulfilling') }}</SelectItem>
@@ -414,7 +415,10 @@ watch(
             <TableCell class="px-4 py-3 text-xs text-muted-foreground hidden xl:table-cell">{{ order.client_ip || '-' }}</TableCell>
             <TableCell class="px-4 py-3 font-mono text-xs text-foreground">{{ formatMoney(order.total_amount, order.currency) }}</TableCell>
             <TableCell class="px-4 py-3">
-              <span class="inline-flex rounded-full border px-2 py-0.5 text-xs" :class="statusClass(order.status)">
+              <span v-if="order.payment_review_required" class="inline-flex whitespace-nowrap rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs text-warning">
+                {{ t('admin.orders.paymentReview') }}
+              </span>
+              <span v-if="!order.payment_review_required || order.status === 'canceled'" class="inline-flex rounded-full border px-2 py-0.5 text-xs" :class="statusClass(order.status)">
                 {{ statusLabel(order.status) }}
               </span>
             </TableCell>

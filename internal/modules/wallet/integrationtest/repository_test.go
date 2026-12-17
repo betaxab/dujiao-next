@@ -8,6 +8,7 @@ import (
 	userdomain "github.com/dujiao-next/internal/modules/identity/user/domain"
 
 	"github.com/dujiao-next/internal/constants"
+	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
 	walletapp "github.com/dujiao-next/internal/modules/wallet/application"
 	walletcontract "github.com/dujiao-next/internal/modules/wallet/contract"
 	walletdomain "github.com/dujiao-next/internal/modules/wallet/domain"
@@ -62,6 +63,7 @@ func setupWalletRepositoryTest(t *testing.T) (*walletgormstore.Store, *gorm.DB) 
 		&walletdomain.Account{},
 		&walletdomain.Transaction{},
 		&walletdomain.RechargeOrder{},
+		&paymentdomain.Payment{},
 	); err != nil {
 		t.Fatalf("auto migrate failed: %v", err)
 	}
@@ -155,6 +157,22 @@ func TestWalletRepositoryListRechargeOrdersAdmin(t *testing.T) {
 	if err := db.Create(&orders).Error; err != nil {
 		t.Fatalf("create recharge orders failed: %v", err)
 	}
+
+	t.Run("payment review", func(t *testing.T) {
+		payment := paymentdomain.Payment{ID: orders[1].PaymentID, Status: constants.PaymentStatusSuccess, ExceptionCode: constants.PaymentExceptionPayerIPMismatch}
+		if err := db.Create(&payment).Error; err != nil {
+			t.Fatal(err)
+		}
+		rows, total, err := repo.ListRechargeOrdersAdmin(walletcontract.RechargeListFilter{Page: 1, PageSize: 20})
+		if err != nil || total != 3 {
+			t.Fatalf("recharges: %d, %v", total, err)
+		}
+		for _, row := range rows {
+			if row.PaymentReviewRequired != (row.PaymentID == payment.ID) {
+				t.Fatalf("unexpected review flag for recharge %d", row.ID)
+			}
+		}
+	})
 
 	t.Run("filter by user keyword", func(t *testing.T) {
 		rows, total, err := repo.ListRechargeOrdersAdmin(walletcontract.RechargeListFilter{

@@ -1271,6 +1271,11 @@
     }
   },
   "payment": {
+    "copyOrderNo": "Copy order number",
+    "copyRechargeNo": "Copy recharge number",
+    "reviewRequired": "Pending review",
+    "reviewNotice": "This payment needs manual review. Do not pay again. Contact support with your order number.",
+    "rechargeReviewNotice": "This recharge needs manual review. Do not pay again. Contact support with your recharge number.",
     "title": "Payment",
     "subtitle": "Choose payment method and proceed",
     "backToOrders": "Back to orders",

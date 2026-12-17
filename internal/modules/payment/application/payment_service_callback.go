@@ -116,13 +116,13 @@ func (s *PaymentService) HandleCallback(input PaymentCallbackInput) (*paymentdom
 		log.Infow("payment_callback_idempotent_success",
 			"current_status", payment.Status,
 		)
-		return s.updateCallbackMeta(payment, constants.PaymentStatusSuccess, input)
+		return s.updateCallbackMeta(payment.ID, input)
 	}
 	if payment.Status == status && !input.manualConfirm {
 		log.Infow("payment_callback_idempotent_same_status",
 			"current_status", payment.Status,
 		)
-		return s.updateCallbackMeta(payment, status, input)
+		return s.updateCallbackMeta(payment.ID, input)
 	}
 
 	previousStatus := payment.Status
@@ -219,8 +219,18 @@ func adoptVerifiedLegacyDujiaoPayCurrency(payment *paymentdomain.Payment, status
 	return true
 }
 
-func (s *PaymentService) updateCallbackMeta(payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
-	return updateCallbackMetaWithRepo(s.paymentRepo, payment, status, input)
+func (s *PaymentService) updateCallbackMeta(paymentID uint, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
+	var updated *paymentdomain.Payment
+	err := s.paymentRepo.WithinTransaction(func(tx paymentcontract.Transaction) error {
+		current, err := tx.Payments().GetByIDForUpdate(paymentID)
+		if err != nil || current == nil {
+			return ErrPaymentUpdateFailed
+		}
+		// 重复通知不得用旧快照覆盖人工补单后的状态和异常处理结果。
+		updated, err = updateCallbackMetaWithRepo(tx.Payments(), current, current.Status, input)
+		return err
+	})
+	return updated, err
 }
 
 func updateCallbackMetaWithRepo(repo paymentcontract.Store, payment *paymentdomain.Payment, status string, input PaymentCallbackInput) (*paymentdomain.Payment, error) {
@@ -280,6 +290,18 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 		adoptVerifiedLegacyDujiaoPayCurrency(lockedPayment, status, input)
 		returnVal = lockedPayment
 		processedOrder = lockedOrder
+
+		// 同一订单可能有多条已发往网关的链接。待复核时其他回调只记账，不自动履约或转余额。
+		review := false
+		if lockedOrder.PaidAt == nil && status == constants.PaymentStatusSuccess {
+			review, err = orderapp.PaymentReviewRequired(tx.Orders(), lockedOrder.ID)
+			if err != nil {
+				return err
+			}
+			if review && input.manualConfirm && lockedPayment.ExceptionCode != constants.PaymentExceptionPayerIPMismatch {
+				return ErrPaymentReviewRequired
+			}
+		}
 
 		// 人工确认：订单必须仍未支付（待支付或已取消）。支付记录可能已是 success
 		// （迟到回调只记账不履约），此时仍要继续恢复订单，不能走下面的幂等短路。
@@ -344,7 +366,8 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 		}
 
 		ipMismatch := status == constants.PaymentStatusSuccess && input.payerIPMismatch && !manualRecover
-		canFulfillOrder := status == constants.PaymentStatusSuccess && orderOpen && !underpaid && !ipMismatch
+		blockedByReview := review && !manualRecover
+		canFulfillOrder := status == constants.PaymentStatusSuccess && orderOpen && !underpaid && !ipMismatch && !blockedByReview
 		if manualRecover && !canFulfillOrder {
 			return orderapp.ErrOrderStatusInvalid
 		}
@@ -359,6 +382,8 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 				lockedPayment.PaidAt = &paidAt
 			}
 			switch {
+			case blockedByReview:
+				lockedPayment.ExceptionCode = constants.PaymentExceptionDuplicateSucceeded
 			case ipMismatch:
 				lockedPayment.ExceptionCode = constants.PaymentExceptionPayerIPMismatch
 			case underpaid:
@@ -410,7 +435,7 @@ func (s *PaymentService) applyPaymentUpdate(payment *paymentdomain.Payment, orde
 			}
 			orderPaid = true
 		}
-		if underpaid && !ipMismatch {
+		if underpaid && !ipMismatch && !blockedByReview {
 			// 订单不履约，但用户的钱不能吞：转入余额，用户可用余额补齐后重新支付。
 			if err := s.creditUnderpaidToWallet(tx, lockedOrder, lockedPayment, coveredOnlineAmount, requiredOnlineAmount); err != nil {
 				return err

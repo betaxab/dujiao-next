@@ -87,7 +87,7 @@ func (s *OrderService) ensureOrderCanceledIfExpired(order *orderdomain.Order) er
 	if order.ExpiresAt.After(time.Now()) {
 		return nil
 	}
-	if err := s.cancelOrderWithChildren(order, true); err != nil {
+	if err := s.cancelOrderWithChildren(order, false); err != nil {
 		return err
 	}
 	return nil
@@ -215,6 +215,52 @@ func (s *OrderService) ensureOrdersRefundStatusSynced(orders []orderdomain.Order
 	return nil
 }
 
+// PaymentReviewRequired 使用调用方的仓储，写入流程在锁定父订单后调用。
+func PaymentReviewRequired(store ordercontract.Store, orderID uint) (bool, error) {
+	reviews, err := store.PaymentReviewOrderIDs([]uint{orderID})
+	if err != nil {
+		return false, ErrOrderFetchFailed
+	}
+	return reviews[orderID], nil
+}
+
+func canRequirePaymentReview(order *orderdomain.Order) bool {
+	return order.ParentID == nil && order.PaidAt == nil &&
+		(order.Status == constants.OrderStatusPendingPayment || order.Status == constants.OrderStatusCanceled)
+}
+
+func (s *OrderService) fillPaymentReviews(orders []orderdomain.Order) error {
+	ids := make([]uint, 0, len(orders))
+	for i := range orders {
+		if canRequirePaymentReview(&orders[i]) {
+			ids = append(ids, orders[i].ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	reviews, err := s.orderStore.PaymentReviewOrderIDs(ids)
+	if err != nil {
+		return ErrOrderFetchFailed
+	}
+	for i := range orders {
+		orders[i].PaymentReviewRequired = reviews[orders[i].ID]
+	}
+	return nil
+}
+
+func (s *OrderService) prepareOrderDetail(order *orderdomain.Order) (*orderdomain.Order, error) {
+	if canRequirePaymentReview(order) {
+		review, err := PaymentReviewRequired(s.orderStore, order.ID)
+		if err != nil {
+			return nil, err
+		}
+		order.PaymentReviewRequired = review
+	}
+	FillOrderItemsFromChildren(order)
+	return order, nil
+}
+
 // GetOrderByUser 获取订单详情
 func (s *OrderService) GetOrderByUser(orderID uint, userID uint) (*orderdomain.Order, error) {
 	order, err := s.orderStore.GetByIDAndUser(orderID, userID)
@@ -230,8 +276,7 @@ func (s *OrderService) GetOrderByUser(orderID uint, userID uint) (*orderdomain.O
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByUserForTenant 获取当前租户上下文中的用户订单详情。
@@ -249,8 +294,7 @@ func (s *OrderService) GetOrderByUserForTenant(tenant resellercontract.TenantCon
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByUserOrderNo 按订单号获取用户订单详情
@@ -272,8 +316,7 @@ func (s *OrderService) GetOrderByUserOrderNo(orderNo string, userID uint) (*orde
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByUserOrderNoForTenant 按订单号获取当前租户上下文中的用户订单详情。
@@ -295,8 +338,7 @@ func (s *OrderService) GetOrderByUserOrderNoForTenant(tenant resellercontract.Te
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetAnyOrderByUserOrderNoForTenant 支持父订单或子订单号获取当前租户上下文中的用户订单。
@@ -318,8 +360,7 @@ func (s *OrderService) GetAnyOrderByUserOrderNoForTenant(tenant resellercontract
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByGuest 获取游客订单详情
@@ -338,8 +379,7 @@ func (s *OrderService) GetOrderByGuest(orderID uint, email, password string) (*o
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByGuestForTenant 获取当前租户上下文中的游客订单详情。
@@ -358,8 +398,7 @@ func (s *OrderService) GetOrderByGuestForTenant(tenant resellercontract.TenantCo
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByGuestOrderNo 获取游客订单详情（按订单号）
@@ -378,8 +417,7 @@ func (s *OrderService) GetOrderByGuestOrderNo(orderNo, email, password string) (
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetOrderByGuestOrderNoForTenant 获取当前租户上下文中的游客订单详情（按订单号）。
@@ -398,8 +436,7 @@ func (s *OrderService) GetOrderByGuestOrderNoForTenant(tenant resellercontract.T
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // GetAnyOrderByGuestOrderNoForTenant 支持父订单或子订单号获取当前租户上下文中的游客订单。
@@ -418,8 +455,7 @@ func (s *OrderService) GetAnyOrderByGuestOrderNoForTenant(tenant resellercontrac
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }
 
 // ListOrdersByUser 获取订单列表
@@ -436,6 +472,9 @@ func (s *OrderService) ListOrdersByUser(filter ordercontract.ListFilter) ([]orde
 	}
 	if err := s.ensureOrdersRefundStatusSynced(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
+	}
+	if err := s.fillPaymentReviews(orders); err != nil {
+		return nil, 0, err
 	}
 	FillOrdersItemsFromChildren(orders)
 	return orders, total, nil
@@ -455,6 +494,9 @@ func (s *OrderService) ListOrdersByUserForTenant(tenant resellercontract.TenantC
 	}
 	if err := s.ensureOrdersRefundStatusSynced(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
+	}
+	if err := s.fillPaymentReviews(orders); err != nil {
+		return nil, 0, err
 	}
 	FillOrdersItemsFromChildren(orders)
 	return orders, total, nil
@@ -497,6 +539,9 @@ func (s *OrderService) ListOrdersByGuest(email, password string, page, pageSize 
 	if err := s.ensureOrdersRefundStatusSynced(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
 	}
+	if err := s.fillPaymentReviews(orders); err != nil {
+		return nil, 0, err
+	}
 	FillOrdersItemsFromChildren(orders)
 	return orders, total, nil
 }
@@ -513,6 +558,9 @@ func (s *OrderService) ListOrdersByGuestForTenant(tenant resellercontract.Tenant
 	}
 	if err := s.ensureOrdersRefundStatusSynced(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
+	}
+	if err := s.fillPaymentReviews(orders); err != nil {
+		return nil, 0, err
 	}
 	FillOrdersItemsFromChildren(orders)
 	return orders, total, nil
@@ -537,6 +585,9 @@ func (s *OrderService) ListOrdersForAdmin(filter ordercontract.ListFilter) ([]or
 	if err := s.ensureOrdersRefundStatusSynced(orders); err != nil {
 		return nil, 0, ErrOrderUpdateFailed
 	}
+	if err := s.fillPaymentReviews(orders); err != nil {
+		return nil, 0, err
+	}
 	FillOrdersItemsFromChildren(orders)
 	return orders, total, nil
 }
@@ -559,6 +610,5 @@ func (s *OrderService) GetOrderForAdmin(orderID uint) (*orderdomain.Order, error
 	if err := s.ensureOrderRefundStatusSynced(order); err != nil {
 		return nil, ErrOrderUpdateFailed
 	}
-	FillOrderItemsFromChildren(order)
-	return order, nil
+	return s.prepareOrderDetail(order)
 }

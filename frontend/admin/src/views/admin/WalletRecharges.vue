@@ -158,6 +158,7 @@ onMounted(() => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">{{ t('admin.walletRecharges.filterStatusAll') }}</SelectItem>
+              <SelectItem value="payment_review">{{ t('admin.orders.paymentReview') }}</SelectItem>
               <SelectItem value="pending">{{ t('payment.status.pending') }}</SelectItem>
               <SelectItem value="success">{{ t('payment.status.success') }}</SelectItem>
               <SelectItem value="partially_refunded">{{ rechargeStatusLabel(t, 'partially_refunded') }}</SelectItem>
@@ -275,7 +276,10 @@ onMounted(() => {
               </div>
             </TableCell>
             <TableCell class="min-w-[90px] px-6 py-4 text-xs">
-              <span class="inline-flex rounded-full border px-2.5 py-1 text-xs" :class="rechargeStatusClass(item.status)">
+              <span v-if="item.payment_review_required" class="inline-flex whitespace-nowrap rounded-full border border-warning/30 bg-warning/10 px-2.5 py-1 text-xs text-warning">
+                {{ t('admin.orders.paymentReview') }}
+              </span>
+              <span v-else class="inline-flex rounded-full border px-2.5 py-1 text-xs" :class="rechargeStatusClass(item.status)">
                 {{ rechargeStatusLabel(t, item.status) }}
               </span>
             </TableCell>

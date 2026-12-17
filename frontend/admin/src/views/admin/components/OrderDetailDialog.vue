@@ -450,9 +450,13 @@ const paymentExceptionLabel = (code?: string) => paymentExceptionLabelMap(t, cod
 const paymentIPCheck = (payment: AdminPayment) => extractPaymentIPCheck(payment)
 const paymentIPCheckReason = (payment: AdminPayment) => paymentIPCheckReasonLabelMap(t, paymentIPCheck(payment))
 
+const isReviewPayment = (payment: AdminPayment) =>
+  payment.status === 'success' && payment.exception_code === 'payer_ip_mismatch_payment_succeeded'
+
 // 欠付款项已转入用户余额，不能再拿来确认履约（后端同样会拒绝）。
 const isManualConfirmSelectable = (payment: AdminPayment) =>
-  payment.exception_code !== 'underpaid_payment_succeeded'
+  payment.exception_code !== 'underpaid_payment_succeeded' &&
+  (!selectedOrder.value?.payment_review_required || isReviewPayment(payment))
 
 // 仅未支付的父订单（待支付，或已被超时取消）才允许人工确认支付。
 const canManualConfirmPayment = (order: AdminOrder | null) => {
@@ -687,7 +691,8 @@ watch(
             <Card class="min-w-0 rounded-lg border-border bg-background shadow-none">
               <CardContent class="p-3">
                 <div class="text-xs text-muted-foreground">{{ t('admin.orders.detailStatus') }}</div>
-                <div class="text-sm text-foreground">{{ statusLabel(selectedOrder.status) }}</div>
+                <div v-if="selectedOrder.payment_review_required" class="text-sm text-warning">{{ t('admin.orders.paymentReview') }}</div>
+                <div v-if="!selectedOrder.payment_review_required || selectedOrder.status === 'canceled'" class="text-sm text-foreground">{{ statusLabel(selectedOrder.status) }}</div>
               </CardContent>
             </Card>
             <Card class="min-w-0 rounded-lg border-border bg-background shadow-none">
@@ -1166,11 +1171,11 @@ watch(
                         <div class="text-muted-foreground">{{ t('admin.payments.ipCheckReason') }}：{{ paymentIPCheckReason(payment) }}</div>
                         <div class="font-mono text-muted-foreground">
                           {{ t('admin.payments.ipCheckOrderIP') }}：{{ paymentIPCheck(payment)?.orderIP || t('admin.payments.ipCheckEmpty') }}
-                          · {{ t('admin.payments.ipCheckPayerIP') }}：{{ paymentIPCheck(payment)?.payerIP || t('admin.payments.ipCheckEmpty') }}
+                          <span class="block">{{ t('admin.payments.ipCheckPayerIP') }}：{{ paymentIPCheck(payment)?.payerIP || t('admin.payments.ipCheckEmpty') }}</span>
                         </div>
                       </template>
                     </div>
-                    <div v-if="!isManualConfirmSelectable(payment)" class="text-muted-foreground">
+                    <div v-if="payment.exception_code === 'underpaid_payment_succeeded'" class="text-muted-foreground">
                       {{ t('admin.orders.manualConfirmUnderpaidDisabled') }}
                     </div>
                   </div>

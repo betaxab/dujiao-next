@@ -210,6 +210,7 @@ export interface AdminWalletRecharge {
   updated_at: string
   channel_name?: string
   payment_status?: string
+  payment_review_required?: boolean
   user?: AdminWalletRechargeUser
 }
 

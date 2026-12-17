@@ -112,6 +112,7 @@ export interface WalletRechargePayload {
 }
 
 export interface WalletRechargeOrderData {
+  payment_review_required?: boolean
     id: number
     recharge_no: string
     amount: string

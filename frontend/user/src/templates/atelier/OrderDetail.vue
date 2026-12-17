@@ -48,7 +48,10 @@
           <div class="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <div class="text-xs text-muted-foreground">{{ t('orders.orderNo') }}</div>
-              <div class="mt-1 font-mono text-sm font-semibold text-foreground">{{ order.order_no }}</div>
+              <div class="flex items-center gap-1 mt-1 font-mono text-sm font-semibold text-foreground">
+                {{ order.order_no }}
+                <CopyButton v-if="order.payment_review_required" :value="order.order_no" :label="t('payment.copyOrderNo')" :show-label="false" class="size-6 shrink-0 cursor-pointer" />
+              </div>
               <div class="mt-1.5 text-xs text-muted-foreground">
                 {{ t('orderDetail.createdAtLabel') }}：<span class="font-mono">{{ formatDate(order.created_at) }}</span>
               </div>
@@ -62,23 +65,26 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5">
-              <Badge :variant="statusVariant(order.status)" size="sm">
+              <PaymentReviewBadge v-if="order.payment_review_required" />
+              <Badge v-else :variant="statusVariant(order.status)" size="sm">
                 {{ statusLabel(order.status) }}
               </Badge>
               <Button
-                v-if="order.status === 'pending_payment'"
+                v-if="!order.payment_review_required && order.status === 'pending_payment'"
                 as-child
                 size="sm"
                 class="rounded-[10px] bg-primary px-4 font-semibold text-primary-foreground hover:bg-primary/90"
               >
                 <RouterLink :to="`/pay?order_no=${order.order_no}`">{{ t('orderDetail.payNow') }}</RouterLink>
               </Button>
-              <Button v-if="order.status === 'pending_payment'" variant="destructive" size="sm" class="rounded-[10px] px-4" @click="cancelOrder">
+              <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" variant="destructive" size="sm" class="rounded-[10px] px-4" @click="cancelOrder">
                 {{ t('orderDetail.cancel') }}
               </Button>
             </div>
           </div>
         </section>
+
+        <PaymentReviewNotice v-if="order.payment_review_required" />
 
         <AtelierOrderBody
           :order="order"
@@ -118,6 +124,9 @@
 </template>
 
 <script setup lang="ts">
+import CopyButton from '@/components/reseller-console/ResellerCopyButton.vue'
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
+import PaymentReviewNotice from '@/components/shared/PaymentReviewNotice.vue'
 import { useI18n } from 'vue-i18n'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

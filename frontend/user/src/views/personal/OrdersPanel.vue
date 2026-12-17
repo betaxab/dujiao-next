@@ -118,13 +118,14 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
-              <Badge :variant="statusVariant(order.status)" size="sm">
+              <PaymentReviewBadge v-if="order.payment_review_required" />
+              <Badge v-else :variant="statusVariant(order.status)" size="sm">
                 {{ statusLabel(order.status) }}
               </Badge>
               <Button as-child variant="outline" size="sm">
                 <router-link :to="`/orders/${order.order_no}`">{{ t('orders.viewDetails') }}</router-link>
               </Button>
-              <Button v-if="order.status === 'pending_payment'" as-child size="sm">
+              <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" as-child size="sm">
                 <router-link :to="`/pay?order_no=${order.order_no}`">{{ t('orders.payNow') }}</router-link>
               </Button>
             </div>
@@ -215,13 +216,14 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-3">
-              <Badge :variant="rechargeStatusVariant(ro.status)" size="sm">
+              <PaymentReviewBadge v-if="ro.payment_review_required" />
+              <Badge v-else :variant="rechargeStatusVariant(ro.status)" size="sm">
                 {{ rechargeStatusText(ro.status) }}
               </Badge>
               <Button as-child variant="outline" size="sm">
                 <router-link :to="`/recharge-orders/${ro.recharge_no}`">{{ t('orders.viewDetails') }}</router-link>
               </Button>
-              <Button v-if="ro.status === 'pending'" as-child size="sm">
+              <Button v-if="!ro.payment_review_required && ro.status === 'pending'" as-child size="sm">
                 <router-link :to="`/recharge-orders/${ro.recharge_no}`">{{ t('orders.payNow') }}</router-link>
               </Button>
             </div>
@@ -241,6 +243,7 @@
 </template>
 
 <script setup lang="ts">
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ShoppingBag, Layers, Clock, CheckCircle2, Wallet } from 'lucide-vue-next'
@@ -290,6 +293,7 @@ const orderStats = ref<Record<string, number>>({})
 
 const orderStatusOptions = computed(() => [
   { value: '', label: t('orders.filters.statusAll') },
+  { value: 'payment_review', label: t('payment.reviewRequired') },
   { value: 'pending_payment', label: t('order.status.pending_payment') },
   { value: 'paid', label: t('order.status.paid') },
   { value: 'fulfilling', label: t('order.status.fulfilling') },
@@ -382,6 +386,7 @@ const rechargeStats = ref<Record<string, number>>({})
 
 const rechargeStatusOptions = computed(() => [
   { value: '', label: t('orders.filters.statusAll') },
+  { value: 'payment_review', label: t('payment.reviewRequired') },
   { value: 'pending', label: t('personalCenter.wallet.rechargeStatus.pending') },
   { value: 'success', label: t('personalCenter.wallet.rechargeStatus.success') },
   { value: 'partially_refunded', label: t('personalCenter.wallet.rechargeStatus.partially_refunded') },

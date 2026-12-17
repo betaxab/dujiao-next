@@ -43,7 +43,8 @@
           <div class="text-[13px] text-muted-foreground">{{ formatDate(order.created_at) }}</div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <Badge :variant="statusVariant(order.status)" class="rounded-full">{{ statusLabel(order.status) }}</Badge>
+          <PaymentReviewBadge v-if="order.payment_review_required" />
+          <Badge v-else :variant="statusVariant(order.status)" class="rounded-full">{{ statusLabel(order.status) }}</Badge>
           <RouterLink
             :to="{ name: 'guest-order-detail', params: { order_no: order.order_no } }"
             :class="buttonVariants({ variant: 'outline', size: 'sm' })"
@@ -51,7 +52,7 @@
           >
             <Eye /> {{ t('guestOrders.viewDetails') }}
           </RouterLink>
-          <Button v-if="order.status === 'pending_payment'" as-child size="sm" class="rounded-full">
+          <Button v-if="!order.payment_review_required && order.status === 'pending_payment'" as-child size="sm" class="rounded-full">
             <RouterLink :to="`/pay?guest=1&order_no=${order.order_no}`"><CreditCard /> {{ t('guestOrders.payNow') }}</RouterLink>
           </Button>
         </div>
@@ -67,6 +68,7 @@
 </template>
 
 <script setup lang="ts">
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronLeft, ChevronRight, ClipboardList, Search, Eye, CreditCard } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'

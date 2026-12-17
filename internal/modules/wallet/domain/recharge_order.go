@@ -29,6 +29,9 @@ type RechargeOrder struct {
 	CreatedAt       time.Time    `gorm:"index" json:"created_at"`
 	UpdatedAt       time.Time    `gorm:"index" json:"updated_at"`
 	DeletedAt       *time.Time   `gorm:"index" json:"-"`
+
+	// PaymentReviewRequired 由支付记录推导，不写入订单表。
+	PaymentReviewRequired bool `gorm:"->;-:migration" json:"payment_review_required,omitempty"`
 }
 
 func (RechargeOrder) TableName() string {

@@ -29,6 +29,7 @@ export function useRechargeOrderDetail() {
   const rechargeNo = computed(() => String(route.params.recharge_no || '').trim())
 
   const isPending = computed(() => {
+    if (recharge.value?.payment_review_required) return false
     const status = String(recharge.value?.status || '').toLowerCase()
     return status === 'pending' || status === 'initiated'
   })
@@ -135,6 +136,11 @@ export function useRechargeOrderDetail() {
 
   const syncPayload = (payload: any) => {
     recharge.value = payload?.recharge || recharge.value
+    if (recharge.value?.payment_review_required) {
+      payment.value = null
+      stopPolling()
+      return
+    }
     const paymentData = payload?.payment || (payload?.payment_id != null ? {
       id: payload.payment_id,
       provider_type: payload.provider_type,
@@ -172,8 +178,7 @@ export function useRechargeOrderDetail() {
       const payload = response.data.data || {}
       syncPayload(payload)
 
-      const status = String(recharge.value?.status || '').toLowerCase()
-      if (['success', 'failed', 'expired', 'partially_refunded', 'refunded'].includes(status)) {
+      if (!isPending.value) {
         stopPolling()
       } else {
         startPolling()

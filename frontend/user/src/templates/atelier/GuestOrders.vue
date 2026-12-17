@@ -70,7 +70,8 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
-            <Badge :variant="statusVariant(order.status)" size="sm">
+            <PaymentReviewBadge v-if="order.payment_review_required" />
+            <Badge v-else :variant="statusVariant(order.status)" size="sm">
               {{ statusLabel(order.status) }}
             </Badge>
             <RouterLink
@@ -81,7 +82,7 @@
               {{ t('guestOrders.viewDetails') }}
             </RouterLink>
             <Button
-              v-if="order.status === 'pending_payment'"
+              v-if="!order.payment_review_required && order.status === 'pending_payment'"
               as-child
               size="sm"
               class="rounded-[10px] bg-primary px-4 font-semibold text-primary-foreground hover:bg-primary/90"
@@ -106,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import PaymentReviewBadge from '@/components/shared/PaymentReviewBadge.vue'
 import { useI18n } from 'vue-i18n'
 import { CreditCard, Eye, Search } from 'lucide-vue-next'
 import { Alert, AlertDescription } from '@/components/ui/alert'

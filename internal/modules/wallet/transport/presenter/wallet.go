@@ -3,6 +3,7 @@ package presenter
 import (
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/money"
 
 	paymentdomain "github.com/dujiao-next/internal/modules/payment/domain"
@@ -70,6 +71,9 @@ type WalletRechargeResp struct {
 	Remark         string       `json:"remark"`
 	PaidAt         *time.Time   `json:"paid_at"`
 	CreatedAt      time.Time    `json:"created_at"`
+
+	// PaymentReviewRequired 表示充值正在等待人工核实。
+	PaymentReviewRequired bool `json:"payment_review_required,omitempty"`
 }
 
 // NewWalletRechargeResp 从 walletdomain.RechargeOrder 构造响应
@@ -87,6 +91,8 @@ func NewWalletRechargeResp(r *walletdomain.RechargeOrder) WalletRechargeResp {
 		Remark:         r.Remark,
 		PaidAt:         r.PaidAt,
 		CreatedAt:      r.CreatedAt,
+
+		PaymentReviewRequired: r.PaymentReviewRequired,
 	}
 	// 排除：UserID、PaymentID、ChannelID、ProviderType、ChannelType、InteractionMode、UpdatedAt
 }
@@ -139,11 +145,17 @@ func NewWalletRechargePaymentPayload(recharge *walletdomain.RechargeOrder, payme
 		p.ProviderType = payment.ProviderType
 		p.ChannelType = payment.ChannelType
 		p.InteractionMode = payment.InteractionMode
+		p.Status = payment.Status
+		p.FeePolicy = payment.FeePolicy
+		if payment.Status == constants.PaymentStatusSuccess && payment.ExceptionCode == constants.PaymentExceptionPayerIPMismatch {
+			if p.Recharge != nil {
+				p.Recharge.PaymentReviewRequired = true
+			}
+			return p
+		}
 		p.PayURL = payment.PayURL
 		p.QRCode = payment.QRCode
 		p.ExpiresAt = payment.ExpiredAt
-		p.Status = payment.Status
-		p.FeePolicy = payment.FeePolicy
 		info := paymentpresenter.ExtractCryptoWalletInfo(
 			payment.ProviderType,
 			payment.InteractionMode,

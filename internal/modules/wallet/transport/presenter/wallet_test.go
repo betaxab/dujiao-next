@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dujiao-next/internal/constants"
 	"github.com/dujiao-next/internal/shared/jsonmap"
 	"github.com/dujiao-next/internal/shared/money"
 	"github.com/shopspring/decimal"
@@ -143,5 +144,28 @@ func TestWalletRechargePaymentPayloadOmitsSensitiveFields(t *testing.T) {
 	}
 	if !strings.Contains(jsonStr, `"recharge_no"`) {
 		t.Error("recharge_no should appear")
+	}
+}
+
+func TestRechargeReviewHidesPaymentInstructions(t *testing.T) {
+	recharge := &walletdomain.RechargeOrder{Status: constants.WalletRechargeStatusPending}
+	payment := &paymentdomain.Payment{
+		Status:        constants.PaymentStatusSuccess,
+		ExceptionCode: constants.PaymentExceptionPayerIPMismatch,
+		PayURL:        "https://example.invalid/old-link", QRCode: "old-qr-code",
+		ProviderPayload: jsonmap.JSON{"payer_ip": "192.0.2.7"},
+	}
+	payload := NewWalletRechargePaymentPayload(recharge, payment, nil)
+	if payload.Recharge == nil || !payload.Recharge.PaymentReviewRequired || payload.Status != constants.PaymentStatusSuccess {
+		t.Fatal("missing payment review")
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"pay_url", "qr_code", "payer_ip", "exception_code", "192.0.2.7"} {
+		if strings.Contains(string(data), s) {
+			t.Fatalf("unexpected %q in review response", s)
+		}
 	}
 }

@@ -102,6 +102,15 @@ func (s *PaymentService) CreatePayment(input CreatePaymentInput) (*CreatePayment
 			return orderapp.ErrOrderStatusInvalid
 		}
 
+		// 所有入口共用此事务，包括游客、渠道 API 和纯余额支付。
+		review, err := orderapp.PaymentReviewRequired(tx.Orders(), lockedOrder.ID)
+		if err != nil {
+			return err
+		}
+		if review {
+			return ErrPaymentReviewRequired
+		}
+
 		paymentRepo := tx.Payments()
 		channelRepo := tx.PaymentChannels()
 		if input.ChannelID != 0 {
@@ -320,7 +329,7 @@ func (s *PaymentService) CreatePayment(input CreatePaymentInput) (*CreatePayment
 				return lockErr
 			}
 			// 已被钱包支付/新尝试替代或已回调：不能改写它，更不能退还别人的钱包占款。
-			if current.Status != constants.PaymentStatusInitiated {
+			if lockedOrder.PaymentReviewRequired || current.Status != constants.PaymentStatusInitiated {
 				takenOver = lockedOrder
 				return nil
 			}
@@ -364,7 +373,7 @@ func (s *PaymentService) CreatePayment(input CreatePaymentInput) (*CreatePayment
 		}
 		now := time.Now()
 		// 网关迟到成功：订单已不再归这次尝试所有时，作废自己的链接而不是作废更新的支付。
-		if lockedOrder.Status != constants.OrderStatusPendingPayment || newerID != 0 || current.Status != constants.PaymentStatusPending {
+		if lockedOrder.PaymentReviewRequired || lockedOrder.Status != constants.OrderStatusPendingPayment || newerID != 0 || current.Status != constants.PaymentStatusPending {
 			takenOver = lockedOrder
 			if current.Status != constants.PaymentStatusPending {
 				return nil
@@ -433,6 +442,12 @@ func lockPaymentAttempt(tx paymentcontract.Transaction, orderID, paymentID uint)
 	if err != nil {
 		return nil, nil, 0, ErrPaymentUpdateFailed
 	}
+	for _, attempt := range payments {
+		if attempt.Status == constants.PaymentStatusSuccess && attempt.ExceptionCode == constants.PaymentExceptionPayerIPMismatch {
+			order.PaymentReviewRequired = true
+			break
+		}
+	}
 	return order, current, newerActivePaymentID(payments, paymentID), nil
 }
 
@@ -449,6 +464,9 @@ func newerActivePaymentID(payments []paymentdomain.Payment, paymentID uint) uint
 // takenOverResult 旧尝试被并发支付接管：订单已付清就如实返回已支付（与钱包全额支付同形），
 // 否则返回各入口（网页、Bot、钱包）都已映射的订单状态错误，提示用户刷新。
 func takenOverResult(order *orderdomain.Order) (*CreatePaymentResult, error) {
+	if order.PaymentReviewRequired && order.PaidAt == nil {
+		return nil, ErrPaymentReviewRequired
+	}
 	if order.PaidAt != nil {
 		return &CreatePaymentResult{OrderPaid: true, WalletPaidAmount: order.WalletPaidAmount, OnlinePayAmount: order.OnlinePaidAmount}, nil
 	}

@@ -106,10 +106,18 @@ func (r *Store) ListByOrderID(orderID uint) ([]paymentdomain.Payment, error) {
 	return payments, nil
 }
 
+// pendingOrder 排除已有成功款待人工核实的订单，包括被替换的旧链接迟到成功。
+func (r *Store) pendingOrder(orderID uint) *gorm.DB {
+	review := r.db.Model(&paymentdomain.Payment{}).Select("1").
+		Where("order_id = ? AND deleted_at IS NULL AND status = ? AND exception_code = ?",
+			orderID, constants.PaymentStatusSuccess, constants.PaymentExceptionPayerIPMismatch)
+	return r.db.Where("NOT EXISTS (?)", review)
+}
+
 // GetLatestPendingByOrder 获取订单最新待支付记录
 func (r *Store) GetLatestPendingByOrder(orderID uint, now time.Time) (*paymentdomain.Payment, error) {
 	var payment paymentdomain.Payment
-	result := r.db.
+	result := r.pendingOrder(orderID).
 		Select("payments.*, payment_channels.name AS channel_name").
 		Joins("LEFT JOIN payment_channels ON payment_channels.id = payments.channel_id AND payment_channels.deleted_at IS NULL").
 		Where("payments.deleted_at IS NULL AND payments.order_id = ? AND payments.status IN ? AND payments.superseded_at IS NULL AND payments.fee_policy IN ? AND (payments.expired_at IS NULL OR payments.expired_at > ?) AND ((payments.pay_url IS NOT NULL AND payments.pay_url <> '') OR (payments.qr_code IS NOT NULL AND payments.qr_code <> ''))",
@@ -130,7 +138,7 @@ func (r *Store) GetLatestPendingByOrder(orderID uint, now time.Time) (*paymentdo
 // GetLatestPendingByOrderChannel 获取订单+渠道最新待支付记录
 func (r *Store) GetLatestPendingByOrderChannel(orderID uint, channelID uint, now time.Time) (*paymentdomain.Payment, error) {
 	var payment paymentdomain.Payment
-	result := r.db.Where("deleted_at IS NULL AND order_id = ? AND channel_id = ? AND status IN ? AND superseded_at IS NULL AND (expired_at IS NULL OR expired_at > ?) AND ((pay_url IS NOT NULL AND pay_url <> '') OR (qr_code IS NOT NULL AND qr_code <> ''))",
+	result := r.pendingOrder(orderID).Where("deleted_at IS NULL AND order_id = ? AND channel_id = ? AND status IN ? AND superseded_at IS NULL AND (expired_at IS NULL OR expired_at > ?) AND ((pay_url IS NOT NULL AND pay_url <> '') OR (qr_code IS NOT NULL AND qr_code <> ''))",
 		orderID,
 		channelID,
 		[]string{constants.PaymentStatusInitiated, constants.PaymentStatusPending},
